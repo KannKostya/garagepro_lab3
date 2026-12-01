@@ -8,6 +8,11 @@ import 'screens/auth/auth_gate.dart';
 import 'package:flutter/foundation.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
+import 'package:provider/provider.dart';
+import 'providers/auth_provider.dart';
+import 'providers/garage_provider.dart';
+import 'repositories/auth_repository.dart';
+
 Future<void> main() async{
   await SentryFlutter.init(
     (options) {
@@ -22,7 +27,19 @@ Future<void> main() async{
         options: DefaultFirebaseOptions.currentPlatform,
       );
 
-      runApp(const MyApp());
+      runApp(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider(
+              create: (_) => AppAuthProvider(AuthRepository()),
+            ),
+            ChangeNotifierProvider(
+              create: (_) => GarageProvider()..loadGarageData()
+            ),
+          ],
+          child: const MyApp(),
+        ),
+      );
     },
   );
 }

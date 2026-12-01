@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 import '../main_screen.dart';
 import 'dart:ui';
 import '../../core/widgets/service_record_card.dart';
-import '../../models/service_record.dart';
+import 'edit_record_screen.dart';
+import 'add_record_screen.dart';
+
+import 'package:provider/provider.dart';
+import '../../providers/garage_provider.dart';
 
 class ServiceScreen extends StatefulWidget {
   final bool showBackButton;
@@ -27,55 +31,6 @@ class _ServiceScreenState extends State<ServiceScreen>{
     'Engine',
     'Suspension',
     'Brakes'
-  ];
-
-  String _selectedCategory = 'All';
-
-  final List<ServiceRecord> initialRecords = [
-    const ServiceRecord(
-      id: '1',
-      title: 'Brake Pad Replacement',
-      date: 'Sept 10, 2023',
-      mileage: 142500,
-      category: 'Suspension',
-      parts: 'Ceramic pads, rotors',
-      shop: 'AutoShop Pro',
-      cost: 280.00,
-      icon: Icons.album_outlined,
-    ),
-    const ServiceRecord(
-      id: '2',
-      title: 'Tire Rotation & Balance',
-      date: 'Aug 22, 2023',
-      mileage: 139000,
-      category: 'Maintenance',
-      parts: 'Wheel weights',
-      shop: 'City Tires',
-      cost: 85.00,
-      icon: Icons.replay,
-    ),
-    const ServiceRecord(
-      id: '3',
-      title: 'Synthetic Oil Change',
-      date: 'Jun 15, 2023',
-      mileage: 135000,
-      category: 'Engine',
-      parts: '5W-30 Oil, Filter',
-      shop: 'QuickLube',
-      cost: 65.00,
-      icon: Icons.oil_barrel_outlined,
-    ),
-    const ServiceRecord(
-      id: '4',
-      title: 'Spark Plug Replavement',
-      date: 'Apr 04, 2023',
-      mileage: 128000,
-      category: 'Engine',
-      parts: 'Bosch Iridium (4)',
-      shop: 'Apex Motors',
-      cost: 120.00,
-      icon: Icons.electric_bolt_sharp,
-    ),
   ];
 
   @override
@@ -153,7 +108,15 @@ class _ServiceScreenState extends State<ServiceScreen>{
 				),
       ),
       
-      body: CustomScrollView(
+      body: Consumer<GarageProvider>(
+      builder: (context, garage, child) {
+      if (garage.isLoading) {
+        return const Center(child: CircularProgressIndicator());
+      }
+
+      final records = garage.filteredRecords;
+      
+      return CustomScrollView(
         slivers: [
           // 1. Верхня частина екрана (шапка, пошук, фільтри)
           SliverPadding(
@@ -164,8 +127,11 @@ class _ServiceScreenState extends State<ServiceScreen>{
                 children: [
                   // Шапка екрана
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.start,
+                        children: [
                       if (widget.showBackButton) ...[
                         Material(
                           color: Colors.transparent,
@@ -212,6 +178,36 @@ class _ServiceScreenState extends State<ServiceScreen>{
                           ),
                         ],
                       ),
+                        ],
+                      ),
+                      ElevatedButton.icon(
+                        onPressed: () {
+                          MainScreen.of(context)?.navigateToServiceWithScreen(
+                            AddRecordScreen(showBackButton: true, initialCarId: '1',),
+                          );
+                        },
+                        icon: const Icon(
+                          Icons.add,
+                          size: 15,
+                          color: Colors.white,
+                        ),
+                        label: const Text(
+                          'Log Service',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.normal,
+                            color: Colors.white,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF03192A),
+                          elevation: 4,
+                          shadowColor: Color.fromARGB(10, 0, 0, 0),
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                          shape: const StadiumBorder(),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
                     ],
                   ),
 
@@ -225,7 +221,7 @@ class _ServiceScreenState extends State<ServiceScreen>{
                     ),
                     child: TextField(
                       onChanged: (value) {
-                        // Сюди додасте фільтрацію списку за текстом пошуку
+                        context.read<GarageProvider>().setSearchQuery(value);
                       },
                       style: const TextStyle(
                         color: Color(0xFF0F2439),
@@ -244,7 +240,7 @@ class _ServiceScreenState extends State<ServiceScreen>{
                           color: Color(0xFF74777D),
                           size: 22,
                         ),
-                        hintText: 'Search service records...',
+                        hintText: 'Type a service record title...',
                         hintStyle: const TextStyle(
                           color: Color(0xFF74777D),
                           fontSize: 14,
@@ -285,13 +281,11 @@ class _ServiceScreenState extends State<ServiceScreen>{
                           separatorBuilder: (_, __) => const SizedBox(width: 8),
                           itemBuilder: (context, index) {
                             final category = _categories[index];
-                            final bool isSelected = _selectedCategory == category;
+                            final bool isSelected = garage.selectedCategory == category;
 
                             return GestureDetector(
                               onTap: () {
-                                setState(() {
-                                  _selectedCategory = category;
-                                });
+                                garage.setCategory(category);
                                 widget.onCategorySelected?.call(category);
                               },
                               child: AnimatedContainer(
@@ -325,6 +319,59 @@ class _ServiceScreenState extends State<ServiceScreen>{
                         ),
                       ),
                     ),
+
+                    const SizedBox(height: 8),
+
+                    // Фільтр за автомобілями (аналогічний до фільтра за категоріями)
+                    SizedBox(
+                      height: 34,
+                      child: ScrollConfiguration(
+                        behavior: ScrollConfiguration.of(context).copyWith(
+                          dragDevices: {
+                            PointerDeviceKind.touch,
+                            PointerDeviceKind.mouse,
+                            PointerDeviceKind.trackpad,
+                          },
+                        ),
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          // +1 для пункту 'All'
+                          itemCount: garage.cars.length + 1,
+                          separatorBuilder: (_, __) => const SizedBox(width: 8),
+                          itemBuilder: (context, index) {
+                            final bool isAll = index == 0;
+                            final String carId = isAll ? 'All' : garage.cars[index - 1].id;
+                            final String label =
+                                isAll ? 'All Vehicles' : garage.cars[index - 1].name;
+                            final bool isSelected = garage.selectedCarId == carId;
+
+                            return GestureDetector(
+                              onTap: () => garage.setCarFilter(carId),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 200),
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? const Color(0xFF03192A)
+                                      : const Color(0xFFE6E8EB),
+                                  borderRadius: BorderRadius.circular(100),
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: isSelected ? Colors.white : const Color(0xFF43474C),
+                                      letterSpacing: 0.3,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
                   ],
 
                   const SizedBox(height: 16),
@@ -337,18 +384,57 @@ class _ServiceScreenState extends State<ServiceScreen>{
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             sliver: SliverList.separated(
-              itemCount: initialRecords.length,
+              itemCount: records.length,
               separatorBuilder: (_, __) => const SizedBox(height: 12),
               itemBuilder: (context, index) {
-                final record = initialRecords[index];
+                final record = records[index];
                 return ServiceRecordCard(
                   record: record,
-                  onTap: () {
-                    // Перехід на екран перегляду або редагування запису (п. 1.2)
+                  carName: garage.getCarNameById(record.carId),
+                  onEdit: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => EditRecordScreen(record: record),
+                      ),
+                    );
+                  },
+                  onDelete: () async {
+                    final confirm = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('Delete Service Record'),
+                        content: Text(
+                          'Are you sure you want to delete "${record.title}"?',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('Cancel'),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text(
+                              'Delete',
+                              style: TextStyle(color: Color(0xFFBA1A1A)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+
+                    if (confirm == true && context.mounted) {
+                      context.read<GarageProvider>().deleteRecord(record.id);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('${record.title} deleted')),
+                      );
+                    }
                   },
                   onDownloadReceipt: () {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('Receipt for ${record.title} downloaded')),
+                      SnackBar(
+                        content: Text('Downloading receipt for ${record.title}...'),
+                      ),
                     );
                   },
                 );
@@ -375,6 +461,8 @@ class _ServiceScreenState extends State<ServiceScreen>{
             ),
           ),
         ],
+      );
+      }
       ),
     );
   }

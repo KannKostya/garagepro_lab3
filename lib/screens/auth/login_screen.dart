@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import '../../core/widgets/custom_input_decoration.dart';
 import 'forgot_password_screen.dart';
 import 'registration_screen.dart';
-import '../../repositories/auth_repository.dart';
+
+import 'package:provider/provider.dart';
+import 'package:garagepro/providers/auth_provider.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -15,10 +17,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
-  final AuthRepository _authRepo = AuthRepository();
   bool _isChecked = false;
 
-  bool _isLoading = false;
   bool _obscurePassword = true;
   bool _isSubmitted = false;
   String? _errorMessage;
@@ -35,28 +35,24 @@ class _LoginScreenState extends State<LoginScreen> {
 
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+    final authProvider = context.read<AppAuthProvider>();
+    final success = await authProvider.signIn(
+      _emailController.text.trim(),
+      _passwordController.text,
+    );
 
-    try {
-      await _authRepo.signIn(
-        email: _emailController.text.trim(),
-        password: _passwordController.text.trim(),
+    if (!mounted) return;
+
+    if (success) {
+      // Повертаємось до AuthGate, який автоматично покаже MainScreen
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } else if (authProvider.errorMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(authProvider.errorMessage!),
+          backgroundColor: Colors.red,
+        ),
       );
-    } catch (e) {
-      setState(() {
-        _errorMessage = e.toString();
-      });
-    } finally {
-      if (mounted) {
-        
-        setState(() {
-          _isLoading = false;
-        });
-        Navigator.of(context).popUntil((route) => route.isFirst);
-      }
     }
   }
 
@@ -311,41 +307,51 @@ class _LoginScreenState extends State<LoginScreen> {
                       const SizedBox(height: 16),
 
 
-                      ElevatedButton(
-                        onPressed: _isLoading ? null : _signIn,
-                        style: ElevatedButton.styleFrom(
-                          minimumSize: const Size(double.infinity, 50),
-                          backgroundColor: const Color(0xFF03192A),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                        child: _isLoading
-                          ? const SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
-                            )
-                          : const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-
-                              children: [
-                              
-                                Text(
-                                  'Sign In',
-                                  style: TextStyle(color: Colors.white,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.normal),
+                      Consumer<AppAuthProvider>(
+                        builder: (context, auth, child) {
+                          return SizedBox(
+                            width: double.infinity,
+                            height: 42,
+                            child: ElevatedButton(
+                              onPressed: auth.isLoading ? null : _signIn,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF03192A),
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
+                              ),
+                              child: auth.isLoading
+                                  ? const SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        color: Colors.white,
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
 
-                                SizedBox(width: 8,),
-                                
-                                Icon(Icons.arrow_forward,
-                                color: Colors.white,),
-                                
-                              ],
-                            )
+                                      children: [
+                                      
+                                        Text(
+                                          'Sign In',
+                                          style: TextStyle(color: Colors.white,
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.normal),
+                                        ),
+
+                                        SizedBox(width: 8,),
+                                        
+                                        Icon(Icons.arrow_forward,
+                                        color: Colors.white,),
+                                        
+                                      ],
+                                    )
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),

@@ -1,29 +1,43 @@
 import 'package:flutter/material.dart';
 import 'package:garagepro/screens/home/add_record_screen.dart';
+import 'package:garagepro/screens/home/edit_record_screen.dart';
 import 'package:garagepro/screens/home/service_screen.dart';
 import '../../core/widgets/custom_button.dart';
 import '../main_screen.dart';
 import 'garage_screen.dart';
+import '../../core/widgets/compact_service_record_tile.dart';
+import 'package:provider/provider.dart';
+import '../../providers/garage_provider.dart';
+import 'package:garagepro/models/car.dart';
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  final String? carId;
+  
+  const HomeScreen({
+    super.key,
+    this.carId,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const String _carModel = '2022 Volkswagen Tiguan';
-
   final List<String> _periods = [
     'This Month',
-    'Last Month',
     'This Year',
     'All Time',
   ];
 
-  String _selectedPeriod = 'This Month';
-  
+  String _selectedPeriod = 'All Time';
+  String? _selectedCarId;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedCarId = widget.carId;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -101,547 +115,479 @@ class _HomeScreenState extends State<HomeScreen> {
 
       backgroundColor: const Color.fromARGB(255, 247, 249, 252),
 
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: EdgeInsets.all(16),
-              child:
-               Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'ACTIVE VEHICLE',
-                        style: TextStyle(
-                          color: Color(0xFF43474C),
-                          fontSize: 11,
-                          fontWeight: FontWeight.normal,
-                        ),
-                      ),
+      body: Consumer<GarageProvider>(
+        builder: (context, garage, child) {
+          if (garage.isLoading){
+            return const Center(child: CircularProgressIndicator());
+          }
+        
+        final cars = garage.cars;
+        final car;
+        if (getCarById(_selectedCarId, cars) != null){
+          car = getCarById(_selectedCarId, cars);
+        }
+        else {
+          car = cars[0];
+        }
+        final carRecords = garage.getRecordsForCar(car.id);
 
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        final totalCost = context.watch<GarageProvider>().getTotalCostByLabel(
+          carId: car.id,
+          periodLabel: _selectedPeriod,
+        );
+        
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: EdgeInsets.all(16),
+                      child:
+                      Column(
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              const Text(
+                                'ACTIVE VEHICLE',
+                                style: TextStyle(
+                                  color: Color(0xFF43474C),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.normal,
+                                ),
+                              ),
 
-                        decoration: BoxDecoration(
-                          color: Color(0xFFAFD2FD),
-                          borderRadius: BorderRadius.circular(100),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.verified_outlined,
-                              color: Color(0xFF375A7F), 
-                              size: 16,
-                            ),
-                            
-                            const SizedBox(width: 4),
-                            
-                            const Text(
-                              '7XYZ890',
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+
+                                decoration: BoxDecoration(
+                                  color: Color(0xFFAFD2FD),
+                                  borderRadius: BorderRadius.circular(100),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.verified_outlined,
+                                      color: Color(0xFF375A7F), 
+                                      size: 16,
+                                    ),
+                                    
+                                    const SizedBox(width: 4),
+                                    
+                                    Text(
+                                      car.plateNumber,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.normal,
+                                        color: Color(0xFF375A7F),
+                                        letterSpacing: 0.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            ],
+                          ),
+                          
+                          Align(
+                            alignment: Alignment.topLeft,
+                            child: Text(
+                              car.name,
                               style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.normal,
-                                color: Color(0xFF375A7F),
-                                letterSpacing: 0.5,
+                                color: Color(0xFF03192A),
+                                fontSize: 20,
+                                fontWeight: FontWeight.bold,
                               ),
                             ),
-                          ],
-                        ),
-                      )
-                    ],
-                  ),
-                  
-                  Align(
-                    alignment: Alignment.topLeft,
-                    child: const Text(
-                      _carModel,
-                      style: TextStyle(
-                        color: Color(0xFF03192A),
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
+                          ),
 
-                  const SizedBox(height: 8),
+                          const SizedBox(height: 8),
 
-                  Image.asset(
-                    'assets/images/active car.png',
-                    width: 326,
-                    height: 176,
-                  ),
-
-                  const SizedBox(height: 16),
-
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: CustomButton(
-                          text: 'Log Service',
-                          icon: Icons.verified_outlined,
-                          bgColor: Color(0xFF03192A),
-                          textColor: Color(0xFFFFFFFF),
-                          isIconOnEnd: false,
-                          onPressed: () {
-                            MainScreen.of(context)?.navigateToServiceWithScreen(
-                              AddRecordScreen(showBackButton: true),
-                            );
-
-                          },
-                        ),
-                      ),
-
-                      const SizedBox(width: 12),
-
-                      Expanded(
-                        child: CustomButton(
-                          text: 'My Garage',
-                          icon: Icons.car_repair_outlined,
-                          bgColor: Color(0xFFE6E8EB),
-                          textColor: Color(0xFF03192A),
-                          isIconOnEnd: false,
-                          onPressed: () {
-                            
-                            Navigator.pushReplacement(
-                              context,
-                              MaterialPageRoute(builder: (_) => const GarageScreen()),
-                            );
-                            
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-
-                ], 
-              ), 
-            ),
-
-            const SizedBox(height: 24),
-            
-            Row(
-              children: [
-                Expanded(
-                  child: Container(
-                    padding: const EdgeInsets.all(16),
-                    height: 144, 
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF2F4F7),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFD6E4F0),
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: const Icon(
-                                Icons.payments_outlined,
-                                color: Color(0xFF1D3557),
-                                size: 22,
-                              ),
-                            ),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: Stack(
                               children: [
+                                // 1. Фонове зображення автомобіля
+                                Image.asset(
+                                  car.imageAsset,
+                                  width: 326,
+                                  height: 176,
+                                  fit: BoxFit.cover,
+                                ),
 
-                                DropdownButtonHideUnderline(
-                                  child: DropdownButton<String>(
-                                    value: _selectedPeriod,
-                                    isDense: true,
-                                    icon: const Icon(
-                                      Icons.keyboard_arrow_down_rounded,
-                                      size: 18,
-                                      color: Color(0xFF64748B),
+                                // 2. Легке затемнення знизу, щоб білий текст пробігу чітко читався на будь-якому фото
+                                Positioned.fill(
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [
+                                          Colors.transparent,
+                                          Colors.black.withValues(alpha: 0.45),
+                                        ],
+                                        stops: const [0.55, 1.0],
+                                      ),
                                     ),
-                                    dropdownColor: Colors.white,
-                                    borderRadius: BorderRadius.circular(14),
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
-                                      color: Color(0xFF333333),
-                                    ),
-                                    items: _periods.map((String period) {
-                                      return DropdownMenuItem<String>(
-                                        value: period,
-                                        child: Text(period),
-                                      );
-                                    }).toList(),
-                                    onChanged: (String? newValue) {
-                                      if (newValue != null) {
-                                        setState(() {
-                                          _selectedPeriod = newValue;
-                                        });
-                                      }
-                                    },
+                                  ),
+                                ),
+
+                                // 3. Нижній рядок із бейджем "Mileage" зліва та значенням пробігу справа
+                                Positioned(
+                                  left: 12,
+                                  right: 12,
+                                  bottom: 12,
+                                  child: Row(
+                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    crossAxisAlignment: CrossAxisAlignment.center,
+                                    children: [
+                                      // Темний бейдж "Mileage"
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF1A2E40).withValues(alpha: 0.9),
+                                          borderRadius: BorderRadius.circular(10),
+                                        ),
+                                        child: const Text(
+                                          'Mileage',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+
+                                      // Значення пробігу праворуч
+                                      Text(
+                                        '${car.formattedMileage}', // або ваш форматований геттер пробігу
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-
-                        const Text(
-                          'Total Expenses',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: Color(0xFF555555),
-                            fontWeight: FontWeight.w400,
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        // Головне значення
-                        const Text(
-                          '\$420.50',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF0F1E2E),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                          /*Image.asset(
+                            'assets/images/active car.png',
+                            width: 326,
+                            height: 176,
+                          ),*/
 
-                const SizedBox(width: 16),
+                          const SizedBox(height: 16),
 
-                Expanded(
-                  child: Container(
-                    height: 144, 
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF2F4F7),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFF9EAE1),
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: const Icon(
-                                Icons.oil_barrel,
-                                color: Color(0xFF6B4210),
-                                size: 22,
-                              ),
-                            ),
-                            const Text(
-                              'Due Soon',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFFC77728),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: CustomButton(
+                                  text: 'Log Service',
+                                  icon: Icons.verified_outlined,
+                                  bgColor: Color(0xFF03192A),
+                                  textColor: Color(0xFFFFFFFF),
+                                  isIconOnEnd: false,
+                                  onPressed: () {
+                                    MainScreen.of(context)?.navigateToServiceWithScreen(
+                                      AddRecordScreen(showBackButton: true),
+                                    );
 
-                        const Text(
-                          'Next Oil Change',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: Color(0xFF555555),
-                            fontWeight: FontWeight.w400,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-
-                        const Text(
-                          'In 500 km',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w800,
-                            color: Color(0xFF0F1E2E),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 24),
-
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-
-                const Text(
-                  'Recent Service Records',
-                  style: TextStyle(
-                    color: Color(0xFF03192A),
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                
-                TextButton(
-                  onPressed: () {
-                    MainScreen.of(context)?.navigateToServiceWithScreen(
-                      ServiceScreen(showBackButton: true,),
-                    );
-                  },
-                  child: const Text(
-                    'View All',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF3E6186),
-                    ),
-                  ),
-                ),
-
-              ],
-            ),
-            
-            const SizedBox(height: 16),
-
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F4F6),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                children: [
-
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE2E7EC),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Icon(
-                      Icons.settings_outlined,
-                      color: Color(0xFF0F2439),
-                      size: 24,
-                    ),
-                  ),
-
-                  const SizedBox(width: 14),
-
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Brake Pad Replacement',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF0F2439),
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            const Text(
-                              'Sept 10, 2023',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Color(0xFF64748B),
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            const Text(
-                              '•',
-                              style: TextStyle(
-                                color: Color(0xFF64748B),
-                                fontSize: 12,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            // Капсула статусу (Completed)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFD6E6F8),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: const Text(
-                                'Completed',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFF1D4ED8),
+                                  },
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
 
-                  const SizedBox(width: 12),
+                              const SizedBox(width: 12),
 
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: const [
-                      Text(
-                        '\$280.00',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF0F2439),
-                        ),
-                      ),
-                      SizedBox(height: 6),
-                      Text(
-                        'AutoShop Pro',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 8),
-
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F4F6),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                children: [
-                  // 1. Іконка на підкладці
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE2E7EC),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Icon(
-                      Icons.rotate_right_sharp,
-                      color: Color(0xFF0F2439),
-                      size: 24,
-                    ),
-                  ),
-
-                  const SizedBox(width: 14),
-
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'Tire Rotation & Balance',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF0F2439),
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            const Text(
-                              'Aug 22, 2023',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: Color(0xFF64748B),
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            const Text(
-                              '•',
-                              style: TextStyle(
-                                color: Color(0xFF64748B),
-                                fontSize: 12,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            // Капсула статусу (Completed)
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFFD6E6F8),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: const Text(
-                                'Completed',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFF1D4ED8),
+                              Expanded(
+                                child: CustomButton(
+                                  text: 'To Garage',
+                                  icon: Icons.arrow_back,
+                                  bgColor: Color(0xFFE6E8EB),
+                                  textColor: Color(0xFF03192A),
+                                  isIconOnEnd: false,
+                                  onPressed: () {
+                                    
+                                    Navigator.pushReplacement(
+                                      context,
+                                      MaterialPageRoute(builder: (_) => const GarageScreen()),
+                                    );
+                                    
+                                  },
                                 ),
                               ),
+                            ],
+                          ),
+
+                        ], 
+                      ), 
+                    ),
+
+                    const SizedBox(height: 24),
+                    
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            padding: const EdgeInsets.all(16),
+                            height: 144, 
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF2F4F7),
+                              borderRadius: BorderRadius.circular(20),
                             ),
-                          ],
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFD6E4F0),
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: const Icon(
+                                        Icons.payments_outlined,
+                                        color: Color(0xFF1D3557),
+                                        size: 22,
+                                      ),
+                                    ),
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+
+                                        DropdownButtonHideUnderline(
+                                          child: DropdownButton<String>(
+                                            value: _selectedPeriod,
+                                            isDense: true,
+                                            icon: const Icon(
+                                              Icons.keyboard_arrow_down_rounded,
+                                              size: 18,
+                                              color: Color(0xFF64748B),
+                                            ),
+                                            dropdownColor: Colors.white,
+                                            borderRadius: BorderRadius.circular(14),
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w500,
+                                              color: Color(0xFF333333),
+                                            ),
+                                            items: _periods.map((String period) {
+                                              return DropdownMenuItem<String>(
+                                                value: period,
+                                                child: Text(period),
+                                              );
+                                            }).toList(),
+                                            onChanged: (String? newValue) {
+                                              if (newValue != null) {
+                                                setState(() {
+                                                  _selectedPeriod = newValue;
+                                                });
+                                              }
+                                            },
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 16),
+
+                                const Text(
+                                  'Total Expenses',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: Color(0xFF555555),
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                // Головне значення
+                                Text(
+                                  '\$${totalCost.toStringAsFixed(2)}',
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF0F1E2E),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(width: 16),
+
+                        Expanded(
+                          child: Container(
+                            //height: 144, 
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFF2F4F7),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: BoxDecoration(
+                                        color: car.isServiceUrgent
+                                            ? const Color(0xFFF9EAE1)
+                                            : const Color(0xFFE3F2FD),
+                                        borderRadius: BorderRadius.circular(14),
+                                      ),
+                                      child: Icon(
+                                        car.isServiceUrgent
+                                            ? Icons.car_repair_rounded
+                                            : Icons.check_circle_outline_rounded,
+                                        color: car.isServiceUrgent
+                                            ? const Color(0xFF6B4210)
+                                            : const Color(0xFF1E4E79),
+                                        size: 22,
+                                      ),
+                                    ),
+                                    Text(
+                                      car.isServiceUrgent ? 'Due Soon' : 'Up to Date',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: car.isServiceUrgent
+                                            ? const Color(0xFFC77728)
+                                            : const Color(0xFF2E7D32),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 16),
+
+                                const Text(
+                                  'Service Status',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: Color(0xFF555555),
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                
+                                Text(
+                                  car.serviceMessage,
+                                  softWrap: true,
+                                  style: const TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                    color: Color(0xFF0F1E2E),
+                                  ),
+                                ),
+                              ]
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                  ),
 
-                  const SizedBox(width: 12),
+                    const SizedBox(height: 24),
 
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: const [
-                      Text(
-                        '\$85.00',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF0F2439),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+
+                        const Text(
+                          'Recent Service Records',
+                          style: TextStyle(
+                            color: Color(0xFF03192A),
+                            fontSize: 20,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                      SizedBox(height: 6),
-                      Text(
-                        'City Tires',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: Color(0xFF64748B),
+                        
+                        TextButton(
+                          onPressed: () {
+                            context.read<GarageProvider>().setCarFilter(car.id);
+                            MainScreen.of(context)?.navigateToServiceWithScreen(
+                              ServiceScreen(showBackButton: false,),
+                            );
+                          },
+                          child: const Text(
+                            'View All',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFF3E6186),
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+
+                      ],
+                    ),
+                    
+                    const SizedBox(height: 16),
+                  ]
+                ),
               ),
             ),
-          ],
-        ),
-      ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              sliver: carRecords.isEmpty
+                  ? SliverToBoxAdapter(
+                      child: Container(
+                        //padding: const EdgeInsets.symmetric(vertical: 24),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF2F4F7),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: const Center(
+                          child: Text(
+                            'No service records for this vehicle yet',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: Color(0xFF64748B),
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  : SliverList.separated(
+                      itemCount: carRecords.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final record = carRecords[index];
+
+                        return CompactServiceRecordTile(
+                          record: record,
+                          onTap: () {
+                            MainScreen.of(context)?.navigateToServiceWithScreen(
+                              EditRecordScreen(record: record),
+                            );
+                          },
+                        );
+                      },
+                    ),
+            ),
+          ]);
+        }
+      )
     );
+  }
+
+  Car? getCarById(String? id, List<Car> cars) {
+    final index = cars.indexWhere((car) => car.id == id);
+    return index != -1 ? cars[index] : null;
   }
 }

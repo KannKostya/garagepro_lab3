@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../core/widgets/custom_input_decoration.dart';
-import '../../repositories/auth_repository.dart';
+
+import 'package:provider/provider.dart';
+import 'package:garagepro/providers/auth_provider.dart';
 
 class RegistrationScreen extends StatefulWidget {
   const RegistrationScreen({super.key});
@@ -17,13 +19,10 @@ class RegistrationScreenState extends State<RegistrationScreen> {
   final _confirmPasswordController = TextEditingController();
   final _termsFieldKey = GlobalKey<FormFieldState<bool>>();
 
-  final AuthRepository _authRepository = AuthRepository();
-
   bool _isTermsAccepted = false;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
 
-  bool _isLoading = false;
   bool _isSubmitted = false;
   String? _errorMessage;
 
@@ -41,31 +40,25 @@ class RegistrationScreenState extends State<RegistrationScreen> {
 
     if (!_formKey.currentState!.validate()) return;
 
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+    final authProvider = context.read<AppAuthProvider>();
+    final success = await authProvider.signUp(
+      email: _emailController.text.trim(),
+      password: _passwordController.text,
+      name: _nameController.text.trim(),
+    );
 
-    try {
-      await _authRepository.signUp(
-        email: _emailController.text.trim(),
-        password: _passwordController.text.trim(),
-        displayName: _nameController.text.trim(),
+    if (!mounted) return;
+
+    if (success) {
+      // Закриваємо екран реєстрації, щоб відкрився AuthGate -> MainScreen
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    } else if (authProvider.errorMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(authProvider.errorMessage!),
+          backgroundColor: Colors.red,
+        ),
       );
-
-      if (mounted) {
-        Navigator.of(context).popUntil((route) => route.isFirst);
-      }
-    } catch (error) {
-      setState(() {
-        _errorMessage = error.toString();
-      });
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
     }
   }
 
@@ -470,45 +463,52 @@ class RegistrationScreenState extends State<RegistrationScreen> {
                     ),
 
                     const SizedBox(height: 16),
-
-                    ElevatedButton(
-                        onPressed: _isLoading ? null : _handleRegister,
-                        style: ElevatedButton.styleFrom(
-                          minimumSize: const Size(double.infinity, 50),
-                          backgroundColor: const Color(0xFF03192A),
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
-                      child: _isLoading
-                          ? const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(
-                                color: Colors.white,
-                                strokeWidth: 2.2,
+                    
+                    Consumer<AppAuthProvider>(
+                      builder: (context, auth, child) {
+                        return SizedBox(
+                          width: double.infinity,
+                          height: 42,
+                          child: ElevatedButton(
+                            onPressed: auth.isLoading ? null : _handleRegister,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF03192A),
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
                               ),
-                            )
-                          : const Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
+                            ),
+                            child: auth.isLoading
+                                ? const SizedBox(
+                                    width: 22,
+                                    height: 22,
+                                    child: CircularProgressIndicator(
+                                      color: Colors.white,
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
 
-                              children: [
-                              
-                                Text(
-                                  'Create account',
-                                  style: TextStyle(color: Colors.white,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.normal),
-                                ),
+                                      children: [
+                                      
+                                        Text(
+                                          'Create account',
+                                          style: TextStyle(color: Colors.white,
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.normal),
+                                        ),
 
-                                SizedBox(width: 8,),
-                                
-                                Icon(Icons.arrow_forward,
-                                color: Colors.white,),
-                                
-                              ],
-                            )
+                                        SizedBox(width: 8,),
+                                        
+                                        Icon(Icons.arrow_forward,
+                                        color: Colors.white,),
+                                        
+                                      ],
+                                    )
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),

@@ -7,6 +7,8 @@ class CustomTextField extends StatefulWidget {
   final TextEditingController? controller;
   final Color bgColor;
   final TextInputType? keyboardType;
+  final String? Function(String?)? validator;
+  final ValueChanged<String>? onChanged; // 1. Додаємо параметр onChanged
 
   const CustomTextField({
     super.key,
@@ -16,11 +18,14 @@ class CustomTextField extends StatefulWidget {
     this.isPassword = false,
     this.controller,
     this.bgColor = const Color(0xFFE0E3E6),
+    this.validator,
+    this.onChanged,
   });
 
   @override
   State<CustomTextField> createState() => _CustomTextFieldState();
 }
+
 class _CustomTextFieldState extends State<CustomTextField> {
   late bool _obscureText;
 
@@ -32,10 +37,12 @@ class _CustomTextFieldState extends State<CustomTextField> {
 
   @override
   Widget build(BuildContext context) {
-    return TextField(
+    return TextFormField(
       controller: widget.controller,
       keyboardType: widget.keyboardType,
       obscureText: widget.isPassword ? _obscureText : false,
+      validator: widget.validator,
+      onChanged: widget.onChanged, // 2. Передаємо у TextFormField
       decoration: InputDecoration(
         filled: true,
         fillColor: widget.bgColor,
@@ -45,15 +52,13 @@ class _CustomTextFieldState extends State<CustomTextField> {
           fontSize: 14,
           color: Color(0xFF9CA3AF),
         ),
-
         prefixIcon: widget.prefixIcon != null
-        ? Icon(
-            widget.prefixIcon,
-            size: 20,
-            color: const Color(0xFF64748B),
-          )
-        : null,
-        
+            ? Icon(
+                widget.prefixIcon,
+                size: 20,
+                color: const Color(0xFF64748B),
+              )
+            : null,
         suffixIcon: widget.isPassword
             ? IconButton(
                 icon: Icon(
@@ -70,6 +75,14 @@ class _CustomTextFieldState extends State<CustomTextField> {
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: BorderSide.none,
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: Colors.redAccent, width: 1),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: Colors.redAccent, width: 1.5),
         ),
       ),
     );

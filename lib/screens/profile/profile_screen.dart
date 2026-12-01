@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import '../main_screen.dart';
 import '../home/garage_screen.dart';
-import '../../repositories/auth_repository.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import '../../screens/auth/auth_gate.dart';
 import '../../core/widgets/custom_input_decoration.dart';
+
+import 'package:provider/provider.dart';
+import '../../providers/auth_provider.dart';
 
 class ProfileScreen extends StatefulWidget {
   final bool showBackButton;
@@ -19,7 +20,6 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen>{
-  final AuthRepository authRepo = AuthRepository();
 
   // Окремі ключі валідації для кожної секції
   final _nameFormKey = GlobalKey<FormState>();
@@ -29,8 +29,6 @@ class _ProfileScreenState extends State<ProfileScreen>{
   final _currentPasswordController = TextEditingController();
   final _newPasswordController = TextEditingController();
 
-  bool _isNameLoading = false;
-  bool _isPasswordLoading = false;
   bool _obscureCurrentPassword = true;
   bool _obscureNewPassword = true;
   bool _isNameSubmitted = false;
@@ -73,70 +71,71 @@ class _ProfileScreenState extends State<ProfileScreen>{
 
     if (!_nameFormKey.currentState!.validate()) return;
 
-    setState(() => _isNameLoading = true);
-    try {
-      await authRepo.updateDisplayName(_nameController.text.trim());
-      if (mounted) {
-        FocusScope.of(context).unfocus();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Name succesfully changed!"),
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: Colors.red),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isNameLoading = false);
+    final authProvider = context.read<AppAuthProvider>();
+    final success = await authProvider.updateDisplayName(_nameController.text.trim());
+
+    if (!mounted) return;
+
+    if (success) {
+      FocusScope.of(context).unfocus();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Name succesfully changed!'),
+        ),
+      );
+    } else if (authProvider.errorMessage != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(authProvider.errorMessage!),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
   }
 
   Future<void> _updatePassword() async {
-    setState(() => _isPasswordSubmitted = true);
+    setState(() {
+      _isPasswordSubmitted = true;
+      _currentPasswordError = null; // Скидаємо попередню помилку перед перевіркою
+    });
 
     if (!_passwordFormKey.currentState!.validate()) return;
 
-    setState(() => _isPasswordLoading = true);
-    try {
-      final bool isCorrect = await authRepo.verifyCurrentPassword(
-        _currentPasswordController.text.trim(),
+    final authProvider = context.read<AppAuthProvider>();
+    final success = await authProvider.changePassword(
+      currentPassword: _currentPasswordController.text.trim(),
+      newPassword: _newPasswordController.text.trim(),
+    );
+
+    if (!mounted) return;
+
+    if (success) {
+      _currentPasswordController.clear();
+      _newPasswordController.clear();
+      FocusScope.of(context).unfocus();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Password successfully changed!'),
+        ),
       );
-
-      if (!isCorrect) {
-        if (mounted) {
-          setState(() {
-            _currentPasswordError = 'Incorrect password';
-          });
-          _passwordFormKey.currentState!.validate();
-        }
-        return;
-      }
-
-      await authRepo.updatePassword(_newPasswordController.text.trim());
-      if (mounted) {
-        _currentPasswordController.clear();
-        _newPasswordController.clear();
-        FocusScope.of(context).unfocus();
+      setState(() {
+        _isPasswordSubmitted = false;
+      });
+      _passwordFormKey.currentState!.validate();
+    } else {
+      if (authProvider.errorMessage == 'Incorrect password') {
+        setState(() {
+          _currentPasswordError = 'Incorrect password';
+        });
+        _passwordFormKey.currentState!.validate();
+      } else if (authProvider.errorMessage != null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Password succesfully changed!'),
+          SnackBar(
+            content: Text(authProvider.errorMessage!),
+            backgroundColor: Colors.red,
           ),
         );
-        _isPasswordSubmitted = false;
-        _passwordFormKey.currentState!.validate();
       }
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString()), backgroundColor: Colors.red),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _isPasswordLoading = false);
     }
   }
 
@@ -215,11 +214,11 @@ class _ProfileScreenState extends State<ProfileScreen>{
 				),
       ),
 
-      body: StreamBuilder<User?>(
-        stream: FirebaseAuth.instance.userChanges(),
-        initialData: FirebaseAuth.instance.currentUser,
-        builder: (context, snapshot) {
-          final user = snapshot.data ?? authRepo.currentUser;
+      body: Consumer<AppAuthProvider>(
+        //stream: FirebaseAuth.instance.userChanges(),
+        //initialData: FirebaseAuth.instance.currentUser,
+        builder: (context, auth, child) {
+          final user = auth.currentUser;
 
           if (user == null) {
             return const Center(child: Text('User is not authorised'));
@@ -285,30 +284,30 @@ class _ProfileScreenState extends State<ProfileScreen>{
             const SizedBox(height: 24),
 
             Center(
-            child: GestureDetector(
-              onTap: () => _showChangePhotoSheet(photoUrl),
-              child: CircleAvatar(
-                radius: 48,
-                backgroundColor: const Color(0xFFE2EAF4),
-                child: (photoUrl != null && photoUrl.startsWith('https://'))
-                    ? ClipOval(
-                        child: Image.network(
-                          photoUrl,
-                          key: ValueKey(photoUrl), // Примусово перемальовує при зміні URL
-                          width: 96,
-                          height: 96,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => const Icon(
-                            Icons.person,
-                            size: 48,
-                            color: Color(0xFF0F2439),
+              child: GestureDetector(
+                onTap: () => _showChangePhotoSheet(photoUrl),
+                child: CircleAvatar(
+                  radius: 48,
+                  backgroundColor: const Color(0xFFE2EAF4),
+                  child: (photoUrl != null && photoUrl.startsWith('https://'))
+                      ? ClipOval(
+                          child: Image.network(
+                            photoUrl,
+                            key: ValueKey(photoUrl), // Примусово перемальовує при зміні URL
+                            width: 96,
+                            height: 96,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => const Icon(
+                              Icons.person,
+                              size: 48,
+                              color: Color(0xFF0F2439),
+                            ),
                           ),
-                        ),
-                      )
-                    : const Icon(Icons.person, size: 48, color: Color(0xFF0F2439)),
+                        )
+                      : const Icon(Icons.person, size: 48, color: Color(0xFF0F2439)),
+                ),
               ),
             ),
-          ),
 
             Text(
               displayName,
@@ -502,7 +501,7 @@ class _ProfileScreenState extends State<ProfileScreen>{
                     const SizedBox(height: 16),
 
                     ElevatedButton(
-                        onPressed: _isNameLoading ? null : _updateName,
+                        onPressed: auth.isNameLoading ? null : _updateName,
                         style: ElevatedButton.styleFrom(
                           minimumSize: const Size(double.infinity, 50),
                           backgroundColor: const Color(0xFF03192A),
@@ -511,7 +510,7 @@ class _ProfileScreenState extends State<ProfileScreen>{
                             borderRadius: BorderRadius.circular(8),
                           ),
                         ),
-                      child: _isNameLoading
+                      child: auth.isNameLoading
                           ? const SizedBox(
                             width: 20,
                             height: 20,
@@ -536,17 +535,6 @@ class _ProfileScreenState extends State<ProfileScreen>{
                               ],
                             )
                     ),
-
-
-                    /*ListTile(
-                      onTap: () => _confirmSignOut(context),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                      tileColor: const Color(0xFFF1F4F6),
-                      leading: const Icon(Icons.edit_outlined, color: Color(0xFF0F2439)),
-                      title: const Text("Змінити ім'я", style: TextStyle(fontWeight: FontWeight.w600)),
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 16, color: Color(0xFF94A3B8)),
-                    ),*/
-
                   ],
                 ),
 
@@ -558,7 +546,6 @@ class _ProfileScreenState extends State<ProfileScreen>{
 
             Container(
               decoration: BoxDecoration(
-                //color: Colors.white,
                 borderRadius: BorderRadius.circular(12),
                 boxShadow: [
                   BoxShadow(
@@ -696,7 +683,7 @@ class _ProfileScreenState extends State<ProfileScreen>{
                     const SizedBox(height: 16),
 
                     ElevatedButton(
-                        onPressed: _isPasswordLoading ? null : _updatePassword,
+                        onPressed: auth.isPasswordLoading ? null : _updatePassword,
                         style: ElevatedButton.styleFrom(
                           minimumSize: const Size(double.infinity, 50),
                           backgroundColor: const Color(0xFF03192A),
@@ -705,7 +692,7 @@ class _ProfileScreenState extends State<ProfileScreen>{
                             borderRadius: BorderRadius.circular(8),
                           ),
                         ),
-                      child: _isNameLoading
+                      child: auth.isPasswordLoading
                           ? const SizedBox(
                             width: 20,
                             height: 20,
@@ -806,14 +793,10 @@ class _ProfileScreenState extends State<ProfileScreen>{
     );
 
     if (shouldLogout == true) {
-      await AuthRepository().signOut();
+      await context.read<AppAuthProvider>().signOut();
 
       if (context.mounted) {
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (_) => const AuthGate()), 
-          
-          (route) => false,
-        );
+        Navigator.of(context).popUntil((route) => route.isFirst);
       }
     }
   }
@@ -838,15 +821,13 @@ class _ProfileScreenState extends State<ProfileScreen>{
               if (!formKey.currentState!.validate()) return;
 
               final newUrl = urlController.text.trim();
+              final authProvider = this.context.read<AppAuthProvider>();
+              
               setSheetState(() => isSaving = true);
+              final success = await authProvider.updatePhotoUrl(newUrl);
 
-              try {
-                // Після reload() StreamBuilder миттєво оновить аватар на сторінці
-                await authRepo.updatePhotoUrl(newUrl);
-
-                if (sheetContext.mounted) {
-                  Navigator.pop(sheetContext);
-                }
+              if (success) {
+                if (sheetContext.mounted) Navigator.pop(sheetContext);
                 if (mounted) {
                   ScaffoldMessenger.of(this.context).showSnackBar(
                     const SnackBar(
@@ -854,12 +835,12 @@ class _ProfileScreenState extends State<ProfileScreen>{
                     ),
                   );
                 }
-              } catch (e) {
+              } else {
                 setSheetState(() => isSaving = false);
-                if (mounted) {
+                if (mounted && authProvider.errorMessage != null) {
                   ScaffoldMessenger.of(this.context).showSnackBar(
                     SnackBar(
-                      content: Text(e.toString()),
+                      content: Text(authProvider.errorMessage!),
                       backgroundColor: Colors.red,
                     ),
                   );
