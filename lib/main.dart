@@ -18,6 +18,8 @@ import 'repositories/cars_repository.dart';
 import 'repositories/service_records_repository.dart';
 import 'repositories/storage_repository.dart';
 
+import 'core/config/app_config.dart';
+
 Future<void> main() async{
   await SentryFlutter.init(
     (options) {
@@ -27,6 +29,10 @@ Future<void> main() async{
     },
     appRunner: () async {
       WidgetsFlutterBinding.ensureInitialized();
+
+      if (AppConfig.enableLogging) {
+        debugPrint('=== GaragePro started in [${AppConfig.env.toUpperCase()}] mode ===');
+      }
 
       await Firebase.initializeApp(
         options: DefaultFirebaseOptions.currentPlatform,
@@ -84,6 +90,8 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      title: AppConfig.appName,
+      debugShowCheckedModeBanner: AppConfig.showDebugBanner,
       builder: (context, child) {
         return Center(
           child: ClipRRect(
@@ -99,8 +107,6 @@ class MyApp extends StatelessWidget {
         );
       },
       navigatorObservers: [observer],
-      title: 'Car Maintenance',
-      debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(

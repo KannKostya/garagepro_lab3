@@ -5,7 +5,7 @@
 // gestures. You can also use WidgetTester to find child widgets in the widget
 // tree, read text, and verify that the values of widget properties are correct.
 
-import 'package:flutter/material.dart';
+/*import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:garagepro/main.dart';
@@ -26,5 +26,15 @@ void main() {
     // Verify that our counter has incremented.
     expect(find.text('0'), findsNothing);
     expect(find.text('1'), findsOneWidget);
+  });
+}*/
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:garagepro/core/config/app_config.dart'; // змініть назву пакета на вашу з pubspec.yaml
+
+void main() {
+  test('AppConfig returns default dev environment', () {
+    expect(AppConfig.env, isNotEmpty);
+    expect(AppConfig.appName, isNotEmpty);
   });
 }

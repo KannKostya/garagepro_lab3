@@ -1,0 +1,6 @@
+{
+  "APP_ENV": "dev",
+  "APP_NAME": "GaragePro DEV",
+  "ENABLE_LOGGING": true,
+  "SHOW_DEBUG_BANNER": true
+}

@@ -1,0 +1,6 @@
+{
+  "APP_ENV": "prod",
+  "APP_NAME": "GaragePro",
+  "ENABLE_LOGGING": false,
+  "SHOW_DEBUG_BANNER": false
+}
