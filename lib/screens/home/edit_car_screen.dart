@@ -33,7 +33,7 @@ class _EditCarScreenState extends State<EditCarScreen> {
   late String _selectedStatus;
   late bool _isServiceUrgent;
   bool _isSubmitted = false;
-  late String _selectedImage;
+  //late String _selectedImage;
 
   XFile? _selectedCarImage;
   Uint8List? _selectedCarImageBytes;
@@ -122,11 +122,11 @@ class _EditCarScreenState extends State<EditCarScreen> {
     );
   }
 
-  final List<String> _availableImages = [
+  /*final List<String> _availableImages = [
     'assets/images/activecar1.png',
     'assets/images/activecar2.png',
     'assets/images/activecar3.png',
-  ];
+  ];*/
 
   @override
   void initState() {
@@ -149,9 +149,9 @@ class _EditCarScreenState extends State<EditCarScreen> {
 
     _selectedStatus = car.status;
     _isServiceUrgent = car.isServiceUrgent;
-    _selectedImage = _availableImages.contains(car.imageAsset)
+    /*_selectedImage = _availableImages.contains(car.imageAsset)
         ? car.imageAsset
-        : _availableImages.first;
+        : _availableImages.first;*/
   }
 
   @override

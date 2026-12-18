@@ -50,14 +50,11 @@ class _ProfileScreenState extends State<ProfileScreen>{
   
   late final TextEditingController _photoUrlController;
 
-  String? _currentPhotoUrl; // Збережене фото в профілі
-
   @override
   void initState() {
     super.initState();
     final currentUser = FirebaseAuth.instance.currentUser;
     _nameController = TextEditingController(text: currentUser?.displayName ?? '');
-    _currentPhotoUrl = currentUser?.photoURL;
     _photoUrlController = TextEditingController(text: currentUser?.photoURL ?? '');
   }
 
