@@ -49,7 +49,7 @@ class _ProfileScreenState extends State<ProfileScreen>{
   ];
   
   late final TextEditingController _photoUrlController;
-
+  
   @override
   void initState() {
     super.initState();
