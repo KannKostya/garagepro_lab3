@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/widgets/custom_button.dart';
@@ -99,6 +101,47 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
   bool _isSubmitted = false;
   String _selectedStatus = 'Completed';
 
+  XFile? _selectedReceiptFile;
+  Uint8List? _selectedReceiptBytes;
+
+  Future<void> _pickReceiptImage() async {
+    final picker = ImagePicker();
+    final XFile? picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 80,
+    );
+    if (picked == null) return;
+
+    const int maxBytes = 10 * 1024 * 1024; // 10 МБ
+    final int fileSize = await picked.length();
+
+    if (fileSize > maxBytes) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('File is too large. Maximum allowed size is 10 MB.'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+      return;
+    }
+
+    final bytes = await picked.readAsBytes();
+    if (!mounted) return;
+
+    setState(() {
+      _selectedReceiptFile = picked;
+      _selectedReceiptBytes = bytes;
+    });
+  }
+
+  void _removeReceiptImage() {
+    setState(() {
+      _selectedReceiptFile = null;
+      _selectedReceiptBytes = null;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -150,25 +193,28 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
     }
   }
 
-  void _saveRecord() {
+  Future<void> _saveRecord() async {
     setState(() => _isSubmitted = true);
     final isFormValid = _formKey.currentState!.validate();
     setState(() {
-      _carError =
-          _selectedCarId == null ? 'Please select a vehicle' : null;
+      _carError = _selectedCarId == null ? 'Please select a vehicle' : null;
       _categoryError =
           _selectedCategory == null ? 'Please select a category' : null;
     });
 
-    if (!isFormValid || _selectedCarId == null || _selectedCategory == null) return;
+    if (!isFormValid || _selectedCarId == null || _selectedCategory == null) {
+      return;
+    }
+
+    final garage = context.read<GarageProvider>();
+    if (garage.isSaving) return;
 
     final cleanedMileage =
         _mileageController.text.replaceAll(RegExp(r'[\s,.]'), '');
-    final cleanedCost =
-        _costController.text.trim().replaceAll(',', '.');
+    final cleanedCost = _costController.text.trim().replaceAll(',', '.');
 
     final newRecord = ServiceRecord(
-      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      id: '', // Firestore згенерує ID документа автоматично
       carId: _selectedCarId!,
       title: _titleController.text.trim(),
       date: _dateController.text.trim(),
@@ -181,11 +227,29 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
       shop: _shopController.text.trim(),
       cost: double.parse(cleanedCost),
       icon: ServiceRecord.iconForCategory(_selectedCategory!),
+      receiptUrl: null,
     );
 
-    context.read<GarageProvider>().addRecord(newRecord);
+    // Якщо підключено завантаження чеків (пункт 8) — використовуємо addRecordWithReceipt:
+    final success = await garage.addRecord(
+      record: newRecord,
+      receiptFile: _selectedReceiptFile, // File? вибраний через ImagePicker (або null)
+    );
+    // Якщо без файлу — можна викликати: final success = await garage.addRecord(newRecord);
 
-    // Очищення форми після збереження
+    if (!mounted) return;
+
+    if (!success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(garage.errorMessage ?? 'Failed to add service record'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+      return;
+    }
+
+    // Очищення форми лише після успішного збереження у Firestore
     _formKey.currentState!.reset();
     _titleController.clear();
     _mileageController.clear();
@@ -194,10 +258,13 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
     _shopController.clear();
     _partsController.clear();
     setState(() {
+      _isSubmitted = false;
       _selectedCategory = null;
       _categoryError = null;
       _carError = null;
       _selectedStatus = 'Completed';
+      _selectedReceiptFile = null; // скидаємо прикріплене фото чека
+      _selectedReceiptBytes = null;
     });
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -206,15 +273,18 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
       ),
     );
 
-    if (MainScreen.of(context) != null) {
-      MainScreen.of(context)!.setIndex(1);
-    } else if (Navigator.canPop(context)) {
-      Navigator.pop(context);
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (MainScreen.of(context) != null) {
+        MainScreen.of(context)!.setIndex(1);
+      } else if (Navigator.canPop(context)) {
+        Navigator.pop(context);
+      }
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final isSaving = context.watch<GarageProvider>().isSaving;
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
@@ -807,62 +877,141 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
 
                     _buildFieldLabel('Receipt / Repair Bill'),
                     const SizedBox(height: 4),
-                    CustomPaint(
-                      foregroundPainter: _DashedRectPainter(
-                        color: const Color(0xFFC3C7CD),
-                        strokeWidth: 1.5,
-                        radius: 16.0,
-                        gap: 5.0,
-                        dash: 6.0,
-                      ),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 16, horizontal: 16),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFFFFF),
-                          borderRadius: BorderRadius.circular(16),
+
+                    if (_selectedReceiptBytes != null)
+                      Stack(
+                        children: [
+                          GestureDetector(
+                            onTap: _pickReceiptImage,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(16),
+                              child: Container(
+                                width: double.infinity,
+                                height: 200,
+                                color: Colors.white,
+                                child: Image.memory(
+                                  _selectedReceiptBytes!,
+                                  fit: BoxFit.cover,
+                                  width: double.infinity,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: Row(
+                              children: [
+                                Material(
+                                  color: const Color(0xFF03192A).withValues(alpha: 0.8),
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(20),
+                                    onTap: _pickReceiptImage,
+                                    child: const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 6),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.edit,
+                                              color: Colors.white, size: 14),
+                                          SizedBox(width: 4),
+                                          Text(
+                                            'Change',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.normal,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Material(
+                                  color: Colors.red.shade700.withValues(alpha: 0.9),
+                                  shape: const CircleBorder(),
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: _removeReceiptImage,
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(6),
+                                      child: Icon(
+                                        Icons.close,
+                                        color: Colors.white,
+                                        size: 16,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      GestureDetector(
+                        onTap: _pickReceiptImage,
+                        child: CustomPaint(
+                          foregroundPainter: _DashedRectPainter(
+                            color: const Color(0xFFC3C7CD),
+                            strokeWidth: 1.5,
+                            radius: 16.0,
+                            gap: 5.0,
+                            dash: 6.0,
+                          ),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                                vertical: 16, horizontal: 16),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFFFFF),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 52,
+                                  height: 52,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFE2E8F0),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.camera_alt,
+                                    color: Color(0xFF0F2439),
+                                    size: 24,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                const Text(
+                                  'Attach receipt or repair bill photo',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF0F2439),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'Supports PNG, JPG, or PDF up to 10MB',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w400,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 52,
-                              height: 52,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFFE2E8F0),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.camera_alt,
-                                color: Color(0xFF0F2439),
-                                size: 24,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            const Text(
-                              'Attach receipt or repair bill photo',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF0F2439),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            const Text(
-                              'Supports PNG, JPG, or PDF up to 10MB',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w400,
-                                color: Color(0xFF64748B),
-                              ),
-                            ),
-                          ],
-                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -870,10 +1019,10 @@ class _AddRecordScreenState extends State<AddRecordScreen> {
               const SizedBox(height: 24),
 
               CustomButton(
-                text: 'Save record',
+                text: isSaving ? 'Saving...' : 'Save record',
                 icon: Icons.garage_outlined,
                 isIconOnEnd: false,
-                onPressed: _saveRecord,
+                onPressed: isSaving ? () {} :_saveRecord,
                 bgColor: const Color(0xFF03192A),
                 textColor: Colors.white,
               ),

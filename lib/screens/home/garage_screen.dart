@@ -100,201 +100,209 @@ class _GarageScreenState extends State<GarageScreen> {
             return const Center(child: CircularProgressIndicator());
           }
         
-        final cars = garage.cars;
+          final cars = garage.cars;
 
-        return CustomScrollView(
-        slivers:[
+          if (garage.isLoading) {
+            return const Center(child: CircularProgressIndicator());
+          }
 
-          //Верхня частина
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
-            sliver: SliverToBoxAdapter(
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
+          if (garage.errorMessage != null) {
+            return Center(child: Text(garage.errorMessage!));
+          }
 
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'My Garage',
-                        style: TextStyle(
-                          color: Color(0xFF03192A),
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
+          return CustomScrollView(
+          slivers: [
 
-                      Text(
-                        '${cars.length} vehicles currently registered',
-                        style: TextStyle(
-                          color: Color(0xFF43474C),
-                          fontSize: 12,
-                          fontWeight: FontWeight.normal,
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      MainScreen.of(context)?.setIndex(2);
-                    },
-                    icon: const Icon(
-                      Icons.add,
-                      size: 17,
-                      color: Colors.white,
-                    ),
-                    label: const Text(
-                      'Add Car',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.normal,
-                        color: Colors.white,
-                      ),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF03192A),
-                      elevation: 4,
-                      shadowColor: Color.fromARGB(10, 0, 0, 0),
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                      shape: const StadiumBorder(),
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                  ),
-                ],
-              ),
-            )
-          ),
-
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            sliver: SliverList.separated(
-              itemCount: cars.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (context, index) {
-                final car = cars[index];
-                return CarCard(
-                  car: car,
-                  onTap: () {
-                    Navigator.pushReplacement(
-                      context,
-                      MaterialPageRoute(builder: (_) => HomeScreen(carId: car.id,)),
-                    );
-                  },
-                  onEdit: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => EditCarScreen(car: car),
-                      ),
-                    );
-                  },
-                  onDelete: () async {
-                    final confirm = await showDialog<bool>(
-                      context: context,
-                      builder: (ctx) => AlertDialog(
-                        title: const Text('Delete Car'),
-                        content: Text('Remove ${car.name} (${car.plateNumber}) from your garage?'),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Cancel'),
-                          ),
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text('Delete', style: TextStyle(color: Color(0xFFBA1A1A))),
-                          ),
-                        ],
-                      ),
-                    );
-
-                    if (confirm == true && context.mounted) {
-                      context.read<GarageProvider>().deleteCar(car.id);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(content: Text('Car successfully deleted!')),
-                      );
-                    }
-                  },
-                );
-              },
-            ),
-          ),
-
-          //Нижня частина
-          SliverPadding(
-            padding: EdgeInsetsGeometry.fromLTRB(16, 24, 16, 16),
-            sliver: SliverToBoxAdapter(
-              child: Container(
-                width: double.infinity,
-                padding: EdgeInsets.all(16),
-                
-                decoration: BoxDecoration(
-                  color: Color(0xFFF2F4F7),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-
+            //Верхня частина
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+              sliver: SliverToBoxAdapter(
                 child: Row(
-                  mainAxisAlignment: MainAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFE2E7EC),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.lightbulb_outline,
-                        color: Color(0xFF03192A),
-                        size: 20,
-                      ),
-                    ),
-
-                    const SizedBox(width: 24),
 
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-
                         const Text(
-                          'Garage Tip',
+                          'My Garage',
                           style: TextStyle(
                             color: Color(0xFF03192A),
-                            fontSize: 14,
-                            fontWeight: FontWeight.normal,
+                            fontSize: 24,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
 
-                        const Text(
-                          'Keep your mileage up to date to get precise oil',
+                        Text(
+                          '${cars.length} vehicles currently registered',
                           style: TextStyle(
                             color: Color(0xFF43474C),
                             fontSize: 12,
                             fontWeight: FontWeight.normal,
                           ),
                         ),
-
-                        const Text(
-                          'change forecasts.',
-                          style: TextStyle(
-                            color: Color(0xFF43474C),
-                            fontSize: 12,
-                            fontWeight: FontWeight.normal,
-                          ),
-                        ),
-
                       ],
                     ),
 
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        MainScreen.of(context)?.setIndex(2);
+                      },
+                      icon: const Icon(
+                        Icons.add,
+                        size: 17,
+                        color: Colors.white,
+                      ),
+                      label: const Text(
+                        'Add Car',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.normal,
+                          color: Colors.white,
+                        ),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF03192A),
+                        elevation: 4,
+                        shadowColor: Color.fromARGB(10, 0, 0, 0),
+                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                        shape: const StadiumBorder(),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ),
                   ],
                 ),
+              )
+            ),
+
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              sliver: SliverList.separated(
+                itemCount: cars.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 12),
+                itemBuilder: (context, index) {
+                  final car = cars[index];
+                  return CarCard(
+                    car: car,
+                    onTap: () {
+                      Navigator.pushReplacement(
+                        context,
+                        MaterialPageRoute(builder: (_) => HomeScreen(carId: car.id,)),
+                      );
+                    },
+                    onEdit: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => EditCarScreen(car: car),
+                        ),
+                      );
+                    },
+                    onDelete: () async {
+                      final confirm = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Delete Car'),
+                          content: Text('Remove ${car.name} (${car.plateNumber}) from your garage?'),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('Cancel'),
+                            ),
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('Delete', style: TextStyle(color: Color(0xFFBA1A1A))),
+                            ),
+                          ],
+                        ),
+                      );
+
+                      if (confirm == true && context.mounted) {
+                        context.read<GarageProvider>().deleteCar(car.id);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('Car successfully deleted!')),
+                        );
+                      }
+                    },
+                  );
+                },
               ),
-            )
-          ),
-        ],
-        );
+            ),
+
+            //Нижня частина
+            SliverPadding(
+              padding: EdgeInsetsGeometry.fromLTRB(16, 24, 16, 16),
+              sliver: SliverToBoxAdapter(
+                child: Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.all(16),
+                  
+                  decoration: BoxDecoration(
+                    color: Color(0xFFF2F4F7),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.start,
+                    children: [
+
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: const BoxDecoration(
+                          color: Color(0xFFE2E7EC),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.lightbulb_outline,
+                          color: Color(0xFF03192A),
+                          size: 20,
+                        ),
+                      ),
+
+                      const SizedBox(width: 24),
+
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+
+                          const Text(
+                            'Garage Tip',
+                            style: TextStyle(
+                              color: Color(0xFF03192A),
+                              fontSize: 14,
+                              fontWeight: FontWeight.normal,
+                            ),
+                          ),
+
+                          const Text(
+                            'Keep your mileage up to date to get precise oil',
+                            style: TextStyle(
+                              color: Color(0xFF43474C),
+                              fontSize: 12,
+                              fontWeight: FontWeight.normal,
+                            ),
+                          ),
+
+                          const Text(
+                            'change forecasts.',
+                            style: TextStyle(
+                              color: Color(0xFF43474C),
+                              fontSize: 12,
+                              fontWeight: FontWeight.normal,
+                            ),
+                          ),
+
+                        ],
+                      ),
+
+                    ],
+                  ),
+                ),
+              )
+            ),
+          ],
+          );
         }
       ),
     );

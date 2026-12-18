@@ -213,12 +213,17 @@ class _HomeScreenState extends State<HomeScreen> {
                             child: Stack(
                               children: [
                                 // 1. Фонове зображення автомобіля
-                                Image.asset(
+                                buildCarImage(
+                                  car.imageAsset,
+                                  width: 326,
+                                  height: 176,
+                                ),
+                                /*Image.asset(
                                   car.imageAsset,
                                   width: 326,
                                   height: 176,
                                   fit: BoxFit.cover,
-                                ),
+                                ),*/
 
                                 // 2. Легке затемнення знизу, щоб білий текст пробігу чітко читався на будь-якому фото
                                 Positioned.fill(
@@ -278,11 +283,6 @@ class _HomeScreenState extends State<HomeScreen> {
                               ],
                             ),
                           ),
-                          /*Image.asset(
-                            'assets/images/active car.png',
-                            width: 326,
-                            height: 176,
-                          ),*/
 
                           const SizedBox(height: 16),
 
@@ -589,5 +589,33 @@ class _HomeScreenState extends State<HomeScreen> {
   Car? getCarById(String? id, List<Car> cars) {
     final index = cars.indexWhere((car) => car.id == id);
     return index != -1 ? cars[index] : null;
+  }
+
+  Widget buildCarImage(String imagePath, {double? height, double? width}) {
+    if (imagePath.startsWith('http')) {
+      return Image.network(
+        imagePath,
+        height: height,
+        width: width,
+        fit: BoxFit.cover,
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) return child;
+          return const Center(child: CircularProgressIndicator());
+        },
+        errorBuilder: (_, __, ___) => Image.asset(
+          'assets/images/car1.png',
+          height: height,
+          width: width,
+          fit: BoxFit.cover,
+        ),
+      );
+    }
+
+    return Image.asset(
+      imagePath,
+      height: height,
+      width: width,
+      fit: BoxFit.cover,
+    );
   }
 }

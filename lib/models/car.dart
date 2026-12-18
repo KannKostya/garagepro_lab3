@@ -1,5 +1,3 @@
-//import 'package:flutter/material.dart';
-
 class Car {
   final String id;
   final String name;
@@ -22,6 +20,33 @@ class Car {
     this.isServiceUrgent = false,
     required this.imageAsset,
   });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'name': name,
+      'subtitle': subtitle,
+      'plateNumber': plateNumber,
+      'mileage': mileage,
+      'status': status,
+      'serviceMessage': serviceMessage,
+      'isServiceUrgent': isServiceUrgent,
+      'imageAsset': imageAsset,
+    };
+  }
+
+  factory Car.fromMap(Map<String, dynamic> map, String documentId) {
+    return Car(
+      id: documentId,
+      name: map['name'] as String? ?? '',
+      subtitle: map['subtitle'] as String? ?? '',
+      plateNumber: map['plateNumber'] as String? ?? '',
+      mileage: (map['mileage'] as num?)?.toInt() ?? 0,
+      status: map['status'] as String? ?? 'Active',
+      serviceMessage: map['serviceMessage'] as String? ?? '',
+      isServiceUrgent: map['isServiceUrgent'] as bool? ?? false,
+      imageAsset: map['imageAsset'] as String? ?? 'assets/images/car1.png',
+    );
+  }
 
   // Форматування пробігу: 145000 -> "145,000 km"
   String get formattedMileage {

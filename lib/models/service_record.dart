@@ -12,6 +12,7 @@ class ServiceRecord {
   final String shop;
   final double cost;
   final IconData icon;
+  final String? receiptUrl;
 
   const ServiceRecord({
     required this.id,
@@ -25,7 +26,41 @@ class ServiceRecord {
     required this.shop,
     required this.cost,
     required this.icon,
+    this.receiptUrl,
   });
+
+  Map<String, dynamic> toMap() {
+    return {
+      'carId': carId,
+      'title': title,
+      'date': date,
+      'mileage': mileage,
+      'category': category,
+      'status': status,
+      'parts': parts,
+      'shop': shop,
+      'cost': cost,
+      'receiptUrl': receiptUrl,
+    };
+  }
+
+  factory ServiceRecord.fromMap(Map<String, dynamic> map, String documentId) {
+    final category = map['category'] as String? ?? 'Maintenance';
+    return ServiceRecord(
+      id: documentId,
+      carId: map['carId'] as String? ?? '',
+      title: map['title'] as String? ?? '',
+      date: map['date'] as String? ?? '',
+      mileage: (map['mileage'] as num?)?.toInt() ?? 0,
+      category: category,
+      status: map['status'] as String? ?? 'Completed',
+      parts: map['parts'] as String? ?? '',
+      shop: map['shop'] as String? ?? '',
+      cost: (map['cost'] as num?)?.toDouble() ?? 0.0,
+      icon: iconForCategory(category),
+      receiptUrl: map['receiptUrl'] as String?,
+    );
+  }
 
   static IconData iconForCategory(String category) {
     switch (category) {

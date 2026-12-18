@@ -1,4 +1,6 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import '../../core/widgets/custom_button.dart';
 import '../../core/widgets/custom_text_field.dart';
@@ -97,6 +99,49 @@ class _EditRecordScreenState extends State<EditRecordScreen> {
   bool _isSubmitted = false;
   late String _selectedStatus;
 
+  XFile? _selectedReceiptFile;
+  Uint8List? _selectedReceiptBytes;
+  bool _removeExistingReceipt = false;
+
+  Future<void> _pickReceiptImage() async {
+    final picker = ImagePicker();
+    final XFile? picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 80,
+    );
+    if (picked == null) return;
+
+    const int maxBytes = 10 * 1024 * 1024; // 10 МБ
+    final int fileSize = await picked.length();
+
+    if (fileSize > maxBytes) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('File is too large. Maximum allowed size is 10 MB.'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+      return;
+    }
+
+    final bytes = await picked.readAsBytes();
+    if (!mounted) return;
+
+    setState(() {
+      _selectedReceiptFile = picked;
+      _selectedReceiptBytes = bytes;
+    });
+  }
+
+  void _removeReceiptImage() {
+    setState(() {
+      _selectedReceiptFile = null;
+      _selectedReceiptBytes = null;
+      _removeExistingReceipt = true;
+    });
+  }
+
   final List<String> _validCategories = const [
     'Maintenance',
     'Engine',
@@ -153,25 +198,29 @@ class _EditRecordScreenState extends State<EditRecordScreen> {
     }
   }
 
-  void _updateRecord() {
+  Future<void> _updateRecord() async {
     setState(() => _isSubmitted = true);
 
     final isFormValid = _formKey.currentState!.validate();
     setState(() {
-      _carError =
-          _selectedCarId == null ? 'Please select a vehicle' : null;
+      _carError = _selectedCarId == null ? 'Please select a vehicle' : null;
       _categoryError =
           _selectedCategory == null ? 'Please select a category' : null;
     });
 
-    if (!isFormValid || _selectedCarId == null || _selectedCategory == null) return;
+    if (!isFormValid || _selectedCarId == null || _selectedCategory == null) {
+      return;
+    }
+
+    final garage = context.read<GarageProvider>();
+    if (garage.isSaving) return;
 
     final cleanedMileage =
         _mileageController.text.replaceAll(RegExp(r'[\s,.]'), '');
     final cleanedCost = _costController.text.trim().replaceAll(',', '.');
 
     final updatedRecord = ServiceRecord(
-      id: widget.record.id, // Зберігаємо оригінальний id запису
+      id: widget.record.id,
       carId: _selectedCarId!,
       title: _titleController.text.trim(),
       date: _dateController.text.trim(),
@@ -184,9 +233,26 @@ class _EditRecordScreenState extends State<EditRecordScreen> {
       shop: _shopController.text.trim(),
       cost: double.parse(cleanedCost),
       icon: ServiceRecord.iconForCategory(_selectedCategory!),
+      receiptUrl: _removeExistingReceipt ? null : widget.record.receiptUrl,
     );
 
-    context.read<GarageProvider>().updateRecord(updatedRecord);
+    final success = await garage.updateRecord(
+      record: updatedRecord,
+      newReceiptFile: _selectedReceiptFile,
+      removeExisting: _removeExistingReceipt,
+    );
+
+    if (!mounted) return;
+
+    if (!success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(garage.errorMessage ?? 'Failed to update record'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+      return;
+    }
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -194,11 +260,14 @@ class _EditRecordScreenState extends State<EditRecordScreen> {
       ),
     );
 
-    Navigator.pop(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Navigator.pop(context);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final isSaving = context.watch<GarageProvider>().isSaving;
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
@@ -791,64 +860,165 @@ class _EditRecordScreenState extends State<EditRecordScreen> {
 
                     const SizedBox(height: 16),
 
-                    _buildFieldLabel('Receipt / Repair Bill'),
+_buildFieldLabel('Receipt / Repair Bill'),
                     const SizedBox(height: 4),
-                    CustomPaint(
-                      foregroundPainter: _DashedRectPainter(
-                        color: const Color(0xFFC3C7CD),
-                        strokeWidth: 1.5,
-                        radius: 16.0,
-                        gap: 5.0,
-                        dash: 6.0,
-                      ),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 16, horizontal: 16),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFFFFF),
-                          borderRadius: BorderRadius.circular(16),
+
+                    if (_selectedReceiptBytes != null ||
+                        (!_removeExistingReceipt &&
+                            widget.record.receiptUrl != null &&
+                            widget.record.receiptUrl!.isNotEmpty))
+                      Stack(
+                        children: [
+                          GestureDetector(
+                            onTap: _pickReceiptImage,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(16),
+                              child: Container(
+                                width: double.infinity,
+                                height: 200,
+                                color: Colors.white,
+                                child: _selectedReceiptBytes != null
+                                    ? Image.memory(
+                                        _selectedReceiptBytes!,
+                                        fit: BoxFit.cover,
+                                        width: double.infinity,
+                                      )
+                                    : Image.network(
+                                        widget.record.receiptUrl!,
+                                        fit: BoxFit.cover,
+                                        width: double.infinity,
+                                        loadingBuilder:
+                                            (context, child, progress) {
+                                          if (progress == null) return child;
+                                          return const Center(
+                                            child: CircularProgressIndicator(),
+                                          );
+                                        },
+                                        errorBuilder: (_, __, ___) =>
+                                            const Center(
+                                          child: Text('Failed to load receipt'),
+                                        ),
+                                      ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: Row(
+                              children: [
+                                Material(
+                                  color: const Color(0xFF03192A)
+                                      .withValues(alpha: 0.8),
+                                  borderRadius: BorderRadius.circular(20),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(20),
+                                    onTap: _pickReceiptImage,
+                                    child: const Padding(
+                                      padding: EdgeInsets.symmetric(
+                                          horizontal: 10, vertical: 6),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(Icons.edit,
+                                              color: Colors.white, size: 14),
+                                          SizedBox(width: 4),
+                                          Text(
+                                            'Change',
+                                            style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.normal,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Material(
+                                  color: Colors.red.shade700
+                                      .withValues(alpha: 0.9),
+                                  shape: const CircleBorder(),
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: _removeReceiptImage,
+                                    child: const Padding(
+                                      padding: EdgeInsets.all(6),
+                                      child: Icon(
+                                        Icons.close,
+                                        color: Colors.white,
+                                        size: 16,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      GestureDetector(
+                        onTap: _pickReceiptImage,
+                        child: CustomPaint(
+                          foregroundPainter: _DashedRectPainter(
+                            color: const Color(0xFFC3C7CD),
+                            strokeWidth: 1.5,
+                            radius: 16.0,
+                            gap: 5.0,
+                            dash: 6.0,
+                          ),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                                vertical: 16, horizontal: 16),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFFFFF),
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 52,
+                                  height: 52,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFE2E8F0),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.camera_alt,
+                                    color: Color(0xFF0F2439),
+                                    size: 24,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                const Text(
+                                  'Attach receipt or repair bill photo',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF0F2439),
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                const Text(
+                                  'Supports PNG, JPG, or PDF up to 10MB',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w400,
+                                    color: Color(0xFF64748B),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 52,
-                              height: 52,
-                              decoration: const BoxDecoration(
-                                color: Color(0xFFE2E8F0),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.camera_alt,
-                                color: Color(0xFF0F2439),
-                                size: 24,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            const Text(
-                              'Attach receipt or repair bill photo',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF0F2439),
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            const Text(
-                              'Supports PNG, JPG, or PDF up to 10MB',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w400,
-                                color: Color(0xFF64748B),
-                              ),
-                            ),
-                          ],
-                        ),
                       ),
-                    ),
                   ],
                 ),
               ),
@@ -856,10 +1026,10 @@ class _EditRecordScreenState extends State<EditRecordScreen> {
               const SizedBox(height: 24),
 
               CustomButton(
-                text: 'Save Changes',
+                text: isSaving ? 'Saving...' : 'Save Changes',
                 icon: Icons.check_circle_outline,
                 isIconOnEnd: false,
-                onPressed: _updateRecord,
+                onPressed: isSaving ? () {} : _updateRecord,
                 bgColor: const Color(0xFF03192A),
                 textColor: Colors.white,
               ),

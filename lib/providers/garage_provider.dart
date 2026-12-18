@@ -1,98 +1,96 @@
+import 'package:image_picker/image_picker.dart';
+import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:garagepro/models/car.dart';
-import 'package:garagepro/models/service_record.dart';
+import '../models/car.dart';
+import '../models/service_record.dart';
+import '../repositories/cars_repository.dart';
+import '../repositories/service_records_repository.dart';
+import '../repositories/storage_repository.dart';
 
 enum CostPeriod { thisMonth, thisYear, allTime }
 
 class GarageProvider extends ChangeNotifier {
-  // 3.3. Початкові списки даних
-  List<Car> _cars = [
-    const Car(
-      id: '1',
-      name: 'Volkswagen Tiguan',
-      subtitle: 'Compact SUV • All-Wheel Drive',
-      plateNumber: 'AB-1234-CE',
-      mileage: 145000,
-      status: 'Active',
-      serviceMessage: 'Service due in 500 km',
-      isServiceUrgent: true,
-      imageAsset: 'assets/images/activecar1.png',
-    ),
-    const Car(
-      id: '2',
-      name: 'Honda Civic',
-      subtitle: 'Sedan • 4-Cylinder',
-      plateNumber: 'BA-9876-AB',
-      mileage: 52100,
-      status: 'Idle',
-      serviceMessage: 'Inspected last month',
-      isServiceUrgent: false,
-      imageAsset: 'assets/images/activecar2.png',
-    ),
-    const Car(
-      id: '3',
-      name: 'BMW 3 Series',
-      subtitle: 'Sports Sedan • TwinPower Turbo',
-      plateNumber: 'BM-1234-MB',
-      mileage: 108300,
-      status: 'Active',
-      serviceMessage: 'Inspected last month',
-      isServiceUrgent: false,
-      imageAsset: 'assets/images/activecar3.png',
-    ),
-  ];
+  final CarsRepository _carsRepository;
+  final ServiceRecordsRepository _recordsRepository;
+  final StorageRepository _storageRepository;
 
-  List<ServiceRecord> _records = [
-    const ServiceRecord(
-      id: '1',
-      carId: '1',
-      title: 'Brake Pad Replacement',
-      date: 'Sept 10, 2023',
-      mileage: 142500,
-      category: 'Suspension',
-      parts: 'Ceramic pads, rotors',
-      shop: 'AutoShop Pro',
-      cost: 280.00,
-      icon: Icons.album_outlined,
-    ),
-    const ServiceRecord(
-      id: '2',
-      carId: '2',
-      title: 'Tire Rotation & Balance',
-      date: 'Aug 22, 2023',
-      mileage: 139000,
-      category: 'Maintenance',
-      parts: 'Wheel weights',
-      shop: 'City Tires',
-      cost: 85.00,
-      icon: Icons.replay,
-    ),
-    const ServiceRecord(
-      id: '3',
-      carId: '1',
-      title: 'Synthetic Oil Change',
-      date: 'Jun 15, 2023',
-      mileage: 135000,
-      category: 'Engine',
-      parts: '5W-30 Oil, Filter',
-      shop: 'QuickLube',
-      cost: 65.00,
-      icon: Icons.oil_barrel_outlined,
-    ),
-    const ServiceRecord(
-      id: '4',
-      carId: '3',
-      title: 'Spark Plug Replavement',
-      date: 'Apr 04, 2023',
-      mileage: 128000,
-      category: 'Engine',
-      parts: 'Bosch Iridium (4)',
-      shop: 'Apex Motors',
-      cost: 120.00,
-      icon: Icons.electric_bolt_sharp,
-    ),
-  ];
+  GarageProvider({
+    required CarsRepository carsRepository,
+    required ServiceRecordsRepository recordsRepository,
+    required StorageRepository storageRepository,
+  })  : _carsRepository = carsRepository,
+        _storageRepository = storageRepository,
+        _recordsRepository = recordsRepository {
+    _initStreams();
+  }
+
+  List<Car> _cars = [];
+  List<ServiceRecord> _records = [];
   bool _isLoading = false;
+  String? _errorMessage;
+
+  StreamSubscription<List<Car>>? _carsSubscription;
+  StreamSubscription<List<ServiceRecord>>? _recordsSubscription;
+
+  void _initStreams() {
+    _isLoading = true;
+    notifyListeners();
+
+    _carsSubscription = _carsRepository.watchCars().listen(
+      (carsList) {
+        _cars = carsList;
+        _isLoading = false;
+        _errorMessage = null;
+        notifyListeners();
+      },
+      onError: (error) {
+        _isLoading = false;
+        _errorMessage = 'Помилка завантаження автомобілів: $error';
+        notifyListeners();
+      },
+    );
+
+    _recordsSubscription = _recordsRepository.watchRecords().listen(
+      (recordsList) {
+        _records = recordsList;
+        _isLoading = false;
+        _errorMessage = null;
+        notifyListeners();
+      },
+      onError: (error) {
+        _isLoading = false;
+        _errorMessage = 'Помилка завантаження сервісних записів: $error';
+        notifyListeners();
+      },
+    );
+  }
+
+  Future<void> refreshData() async {
+    _isLoading = true;
+    notifyListeners();
+
+    try {
+      final results = await Future.wait([
+        _carsRepository.getCars(),
+        _recordsRepository.getRecords(),
+      ]);
+      _cars = results[0] as List<Car>;
+      _records = results[1] as List<ServiceRecord>;
+      _errorMessage = null;
+    } catch (e) {
+      _errorMessage = e.toString();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _carsSubscription?.cancel();
+    _recordsSubscription?.cancel();
+    super.dispose();
+  }
 
   String _selectedCategory = 'All';
   String _selectedCarId = 'All';
@@ -100,8 +98,30 @@ class GarageProvider extends ChangeNotifier {
 
   List<Car> get cars => List.unmodifiable(_cars);
   bool get isLoading => _isLoading;
+  String? get errorMessage => _errorMessage;
   String get selectedCategory => _selectedCategory;
   String get selectedCarId => _selectedCarId;
+
+  String? _currentUid;
+
+  void onAuthChanged(String? uid) {
+    if (_currentUid == uid) return; // Нічого не змінилось
+    _currentUid = uid;
+
+    _carsSubscription?.cancel();
+    _recordsSubscription?.cancel();
+
+    if (uid == null) {
+      // Користувач вийшов — очищаємо списки в пам'яті
+      _cars = [];
+      _records = [];
+      _isLoading = false;
+      notifyListeners();
+    } else {
+      // Користувач увійшов — підписуємося на його колекції у Firestore
+      _initStreams();
+    }
+  }
 
   // Допоміжний метод для отримання назви авто за carId (для відображення в картці)
   String getCarNameById(String carId) {
@@ -160,92 +180,6 @@ class GarageProvider extends ChangeNotifier {
     return getTotalCost(carId: carId, period: period);
   }
 
-  Future<void> loadGarageData() async {
-    // Якщо дані вже завантажені, повторно не перезатираємо зміни користувача
-    if (_cars.isNotEmpty || _records.isNotEmpty) return;
-
-    _isLoading = true;
-    notifyListeners();
-
-    _cars = [
-      const Car(
-        id: '1',
-        name: 'Volkswagen Tiguan',
-        subtitle: 'Compact SUV • All-Wheel Drive',
-        plateNumber: 'AB-1234-CE',
-        mileage: 145000,
-        status: 'Active',
-        serviceMessage: 'Service due in 500 km',
-        isServiceUrgent: true,
-        imageAsset: 'assets/images/car1.png',
-      ),
-      const Car(
-        id: '2',
-        name: 'Honda Civic',
-        subtitle: 'Sedan • 4-Cylinder',
-        plateNumber: 'BA-9876-AB',
-        mileage: 52100,
-        status: 'Idle',
-        serviceMessage: 'Inspected last month',
-        isServiceUrgent: false,
-        imageAsset: 'assets/images/car2.png',
-      ),
-      const Car(
-        id: '3',
-        name: 'BMW 3 Series',
-        subtitle: 'Sports Sedan • TwinPower Turbo',
-        plateNumber: 'BM-1234-MB',
-        mileage: 108300,
-        status: 'Active',
-        serviceMessage: 'Inspected last month',
-        isServiceUrgent: false,
-        imageAsset: 'assets/images/car3.png',
-      ),
-    ];
-
-    _records = [
-      const ServiceRecord(
-        id: '1',
-        carId: '1',
-        title: 'Brake Pad Replacement',
-        date: 'Sept 10, 2023',
-        mileage: 142500,
-        category: 'Suspension',
-        parts: 'Ceramic pads, rotors',
-        shop: 'AutoShop Pro',
-        cost: 280.00,
-        icon: Icons.album_outlined,
-      ),
-      const ServiceRecord(
-        id: '2',
-        carId: '2',
-        title: 'Tire Rotation & Balance',
-        date: 'Aug 22, 2023',
-        mileage: 139000,
-        category: 'Maintenance',
-        parts: 'Wheel weights',
-        shop: 'City Tires',
-        cost: 85.00,
-        icon: Icons.replay,
-      ),
-      const ServiceRecord(
-        id: '3',
-        carId: '1',
-        title: 'Synthetic Oil Change',
-        date: 'Jun 15, 2023',
-        mileage: 135000,
-        category: 'Engine',
-        parts: '5W-30 Oil, Filter',
-        shop: 'QuickLube',
-        cost: 65.00,
-        icon: Icons.oil_barrel_outlined,
-      ),
-    ];
-
-    _isLoading = false;
-    notifyListeners();
-  }
-
   // Фільтрування та пошук
   void setCategory(String category) {
     _selectedCategory = category;
@@ -263,47 +197,6 @@ class GarageProvider extends ChangeNotifier {
 
   void setSearchQuery(String query) {
     _searchQuery = query;
-    notifyListeners();
-  }
-
-  // 3.4. CUD авто
-  void addCar(Car car) {
-    _cars.add(car);
-    notifyListeners();
-  }
-
-  void updateCar(Car updatedCar) {
-    final index = _cars.indexWhere((c) => c.id == updatedCar.id);
-    if (index != -1) {
-      _cars[index] = updatedCar;
-      notifyListeners();
-    }
-  }
-
-  void deleteCar(String id) {
-    _cars.removeWhere((c) => c.id == id);
-    if (_selectedCarId == id) {
-      _selectedCarId = 'All';
-    }
-    notifyListeners();
-  }
-
-  // 3.4. CUD записів сервісу
-  void addRecord(ServiceRecord record) {
-    _records.insert(0, record);
-    notifyListeners();
-  }
-
-  void updateRecord(ServiceRecord updatedRecord) {
-    final index = _records.indexWhere((r) => r.id == updatedRecord.id);
-    if (index != -1) {
-      _records[index] = updatedRecord;
-      notifyListeners();
-    }
-  }
-
-  void deleteRecord(String id) {
-    _records.removeWhere((r) => r.id == id);
     notifyListeners();
   }
 
@@ -338,5 +231,180 @@ class GarageProvider extends ChangeNotifier {
 
       return true;
     }).fold(0.0, (sum, record) => sum + record.cost);
+  }
+
+  bool _isSaving = false;
+  bool get isSaving => _isSaving;
+
+  // Керування автомобілями
+  Future<bool> addCar({
+    required Car car,
+    XFile? imageFile,
+  }) async {
+    return _executeMutation(() async {
+      String imageUrl = car.imageAsset;
+
+      if (imageFile != null) {
+        final nameParts = imageFile.name.split('.');
+        final ext = nameParts.length > 1 ? nameParts.last : 'jpg';
+        final path = 'cars/${DateTime.now().millisecondsSinceEpoch}.$ext';
+
+        imageUrl = await _storageRepository.uploadFile(
+          file: imageFile,
+          path: path,
+        );
+      }
+
+      final carToSave = Car(
+        id: car.id,
+        name: car.name,
+        subtitle: car.subtitle,
+        plateNumber: car.plateNumber,
+        mileage: car.mileage,
+        status: car.status,
+        serviceMessage: car.serviceMessage,
+        isServiceUrgent: car.isServiceUrgent,
+        imageAsset: imageUrl, // зберігаємо публічний URL з Supabase у це ж поле
+      );
+
+      await _carsRepository.addCar(carToSave);
+    });
+  }
+
+  Future<bool> updateCar({
+    required Car car,
+    XFile? newImageFile,
+  }) async {
+    return _executeMutation(() async {
+      String imageUrl = car.imageAsset;
+
+      if (newImageFile != null) {
+        final nameParts = newImageFile.name.split('.');
+        final ext = nameParts.length > 1 ? nameParts.last : 'jpg';
+        final path = 'cars/${DateTime.now().millisecondsSinceEpoch}.$ext';
+
+        imageUrl = await _storageRepository.uploadFile(
+          file: newImageFile,
+          path: path,
+        );
+      }
+
+      final updatedCar = Car(
+        id: car.id,
+        name: car.name,
+        subtitle: car.subtitle,
+        plateNumber: car.plateNumber,
+        mileage: car.mileage,
+        status: car.status,
+        serviceMessage: car.serviceMessage,
+        isServiceUrgent: car.isServiceUrgent,
+        imageAsset: imageUrl,
+      );
+
+      await _carsRepository.updateCar(updatedCar);
+    });
+  }
+
+  Future<bool> deleteCar(String carId) async {
+    return _executeMutation(() async {
+      await _recordsRepository.deleteRecordsByCarId(carId);
+      await _carsRepository.deleteCar(carId);
+    });
+  }
+
+  // Керування сервісними записами
+  Future<bool> addRecord({
+    required ServiceRecord record,
+    XFile? receiptFile,
+  }) async {
+    return _executeMutation(() async {
+      String? receiptUrl = record.receiptUrl;
+
+      if (receiptFile != null) {
+        final ext = receiptFile.path.split('.').last;
+        final fileName = 'receipts/${DateTime.now().millisecondsSinceEpoch}.$ext';
+        receiptUrl = await _storageRepository.uploadFile(
+          file: receiptFile,
+          path: fileName,
+        );
+      }
+
+      final recordToSave = ServiceRecord(
+        id: record.id,
+        carId: record.carId,
+        title: record.title,
+        date: record.date,
+        mileage: record.mileage,
+        category: record.category,
+        status: record.status,
+        parts: record.parts,
+        shop: record.shop,
+        cost: record.cost,
+        icon: record.icon,
+        receiptUrl: receiptUrl,
+      );
+
+      await _recordsRepository.addRecord(recordToSave);
+    });
+  }
+
+  Future<bool> updateRecord({
+    required ServiceRecord record,
+    XFile? newReceiptFile,
+    bool removeExisting = false,
+  }) async {
+    return _executeMutation(() async {
+      String? receiptUrl = removeExisting ? null : record.receiptUrl;
+
+      if (newReceiptFile != null) {
+        final nameParts = newReceiptFile.name.split('.');
+        final ext = nameParts.length > 1 ? nameParts.last : 'jpg';
+        final fileName = 'receipts/${DateTime.now().millisecondsSinceEpoch}.$ext';
+
+        receiptUrl = await _storageRepository.uploadFile(
+          file: newReceiptFile,
+          path: fileName,
+        );
+      }
+
+      final updatedRecord = ServiceRecord(
+        id: record.id,
+        carId: record.carId,
+        title: record.title,
+        date: record.date,
+        mileage: record.mileage,
+        category: record.category,
+        status: record.status,
+        parts: record.parts,
+        shop: record.shop,
+        cost: record.cost,
+        icon: record.icon,
+        receiptUrl: receiptUrl,
+      );
+
+      await _recordsRepository.updateRecord(updatedRecord);
+    });
+  }
+
+  Future<bool> deleteRecord(String recordId) async {
+    return _executeMutation(() => _recordsRepository.deleteRecord(recordId));
+  }
+
+  // Спільна обгортка для обробки стану збереження та помилок
+  Future<bool> _executeMutation(Future<void> Function() action) async {
+    _isSaving = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      await action();
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString();
+      return false;
+    } finally {
+      _isSaving = false;
+      notifyListeners();
+    }
   }
 }

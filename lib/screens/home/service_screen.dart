@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../main_screen.dart';
 import 'dart:ui';
+import 'package:url_launcher/url_launcher.dart';
 import '../../core/widgets/service_record_card.dart';
 import 'edit_record_screen.dart';
 import 'add_record_screen.dart';
@@ -430,12 +431,27 @@ class _ServiceScreenState extends State<ServiceScreen>{
                       );
                     }
                   },
-                  onDownloadReceipt: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Downloading receipt for ${record.title}...'),
-                      ),
-                    );
+                  onDownloadReceipt: () async {
+                    final urlString = record.receiptUrl;
+
+                    if (urlString == null || urlString.isEmpty) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('No receipt attached to this record'),
+                        ),
+                      );
+                      return;
+                    }
+
+                    final uri = Uri.tryParse(urlString);
+                    if (uri == null || !await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Could not open receipt link'),
+                        ),
+                      );
+                    }
                   },
                 );
               },

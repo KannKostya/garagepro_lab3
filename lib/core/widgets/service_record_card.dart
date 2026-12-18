@@ -242,7 +242,7 @@ class ServiceRecordCard extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Download Receipt',
+                          'View Receipt',
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,

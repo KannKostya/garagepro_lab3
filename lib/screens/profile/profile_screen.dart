@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+import 'package:image_picker/image_picker.dart';
+
 import 'package:flutter/material.dart';
 import '../main_screen.dart';
 import '../home/garage_screen.dart';
@@ -6,6 +9,7 @@ import '../../core/widgets/custom_input_decoration.dart';
 
 import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
+import '../../providers/garage_provider.dart';
 
 class ProfileScreen extends StatefulWidget {
   final bool showBackButton;
@@ -215,8 +219,6 @@ class _ProfileScreenState extends State<ProfileScreen>{
       ),
 
       body: Consumer<AppAuthProvider>(
-        //stream: FirebaseAuth.instance.userChanges(),
-        //initialData: FirebaseAuth.instance.currentUser,
         builder: (context, auth, child) {
           final user = auth.currentUser;
 
@@ -231,6 +233,10 @@ class _ProfileScreenState extends State<ProfileScreen>{
 
           final photoUrl = user.photoURL;
 
+          final carsCount = context.select<GarageProvider, int>(
+            (garage) => garage.cars.length,
+          );
+          
           return SingleChildScrollView(
         padding: const EdgeInsets.all(16.0),
         child: Column(
@@ -374,8 +380,8 @@ class _ProfileScreenState extends State<ProfileScreen>{
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-                          const Text(
-                            '3 vehicles currently tracked',
+                          Text(
+                            '${carsCount} vehicles currently tracked',
                             style: TextStyle(
                               fontSize: 12,
                               color: Color(0xFF43474C),
@@ -802,9 +808,10 @@ class _ProfileScreenState extends State<ProfileScreen>{
   }
 
   void _showChangePhotoSheet(String? currentPhotoUrl) {
-    final formKey = GlobalKey<FormState>();
-    final urlController = TextEditingController(text: currentPhotoUrl ?? '');
-    String? previewUrl = currentPhotoUrl;
+    String? selectedPresetUrl = currentPhotoUrl;
+    XFile? selectedFile;
+    Uint8List? selectedFileBytes;
+    String? validationError;
     bool isSaving = false;
 
     showModalBottomSheet(
@@ -817,26 +824,66 @@ class _ProfileScreenState extends State<ProfileScreen>{
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (BuildContext context, StateSetter setSheetState) {
-            Future<void> handleSave() async {
-              if (!formKey.currentState!.validate()) return;
+            Future<void> pickFromDevice() async {
+              final picker = ImagePicker();
+              final XFile? picked = await picker.pickImage(
+                source: ImageSource.gallery,
+                imageQuality: 80,
+              );
+              if (picked == null) return;
 
-              final newUrl = urlController.text.trim();
+              const int maxBytes = 5 * 1024 * 1024; // 5 МБ
+              final int fileSize = await picked.length();
+              if (fileSize > maxBytes) {
+                setSheetState(() {
+                  validationError = 'File is too large (max 5 MB)';
+                });
+                return;
+              }
+
+              final bytes = await picked.readAsBytes();
+              if (!sheetContext.mounted) return;
+
+              setSheetState(() {
+                selectedFile = picked;
+                selectedFileBytes = bytes;
+                selectedPresetUrl = null;
+                validationError = null;
+              });
+            }
+
+            Future<void> handleSave() async {
+              if (selectedFile == null &&
+                  (selectedPresetUrl == null || selectedPresetUrl!.isEmpty)) {
+                setSheetState(() {
+                  validationError = 'Choose a preset or upload a photo';
+                });
+                return;
+              }
+
               final authProvider = this.context.read<AppAuthProvider>();
-              
-              setSheetState(() => isSaving = true);
-              final success = await authProvider.updatePhotoUrl(newUrl);
+              setSheetState(() {
+                isSaving = true;
+                validationError = null;
+              });
+
+              final bool success = selectedFile != null
+                  ? await authProvider.uploadAvatar(selectedFile!)
+                  : await authProvider.updatePhotoUrl(selectedPresetUrl!);
 
               if (success) {
                 if (sheetContext.mounted) Navigator.pop(sheetContext);
                 if (mounted) {
                   ScaffoldMessenger.of(this.context).showSnackBar(
                     const SnackBar(
-                      content: Text('Profile photo is succesfully changed!'),
+                      content: Text('Profile photo is successfully changed!'),
                     ),
                   );
                 }
               } else {
-                setSheetState(() => isSaving = false);
+                if (sheetContext.mounted) {
+                  setSheetState(() => isSaving = false);
+                }
                 if (mounted && authProvider.errorMessage != null) {
                   ScaffoldMessenger.of(this.context).showSnackBar(
                     SnackBar(
@@ -853,214 +900,230 @@ class _ProfileScreenState extends State<ProfileScreen>{
                 left: 20,
                 right: 20,
                 top: 16,
-                // Відступ знизу враховує висоту екранної клавіатури
                 bottom: MediaQuery.of(context).viewInsets.bottom + 24,
               ),
-              child: Form(
-                key: formKey,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Декоративний індикатор зверху модального вікна
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFCBD5E1),
-                          borderRadius: BorderRadius.circular(2),
-                        ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Декоративний індикатор зверху модального вікна
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFCBD5E1),
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Profile photo change',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: Color(0xFF0F2439),
-                      ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Profile photo change',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF0F2439),
                     ),
-                    const SizedBox(height: 16),
+                  ),
+                  const SizedBox(height: 16),
 
-                    // Попередній перегляд обраного/введеного фото
-                    Center(
-                      child: CircleAvatar(
-                        radius: 44,
-                        backgroundColor: const Color(0xFFE2EAF4),
-                        child: (previewUrl != null && previewUrl!.startsWith('https://'))
-                            ? ClipOval(
-                                child: Image.network(
-                                  previewUrl!,
-                                  width: 88,
-                                  height: 88,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => const Icon(
-                                    Icons.broken_image_outlined,
-                                    size: 36,
-                                    color: Colors.redAccent,
+                  // Попередній перегляд обраного файлу або пресета
+                  Center(
+                    child: CircleAvatar(
+                      radius: 44,
+                      backgroundColor: const Color(0xFFE2EAF4),
+                      child: selectedFileBytes != null
+                          ? ClipOval(
+                              child: Image.memory(
+                                selectedFileBytes!,
+                                width: 88,
+                                height: 88,
+                                fit: BoxFit.cover,
+                              ),
+                            )
+                          : (selectedPresetUrl != null &&
+                                  selectedPresetUrl!.startsWith('https://'))
+                              ? ClipOval(
+                                  child: Image.network(
+                                    selectedPresetUrl!,
+                                    width: 88,
+                                    height: 88,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const Icon(
+                                      Icons.broken_image_outlined,
+                                      size: 36,
+                                      color: Colors.redAccent,
+                                    ),
                                   ),
+                                )
+                              : const Icon(
+                                  Icons.person,
+                                  size: 44,
+                                  color: Color(0xFF0F2439),
                                 ),
-                              )
-                            : const Icon(Icons.person, size: 44, color: Color(0xFF0F2439)),
-                      ),
                     ),
-                    const SizedBox(height: 16),
+                  ),
+                  const SizedBox(height: 16),
 
-                    const Text(
-                      'Choose a photo',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF64748B),
-                      ),
+                  const Text(
+                    'Choose a preset',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF64748B),
                     ),
-                    const SizedBox(height: 10),
+                  ),
+                  const SizedBox(height: 10),
 
-                    // Горизонтальний набір готових зображень
-                    SizedBox(
-                      height: 60,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: _presetAvatars.length,
-                        separatorBuilder: (_, __) => const SizedBox(width: 12),
-                        itemBuilder: (_, index) {
-                          final avatarUrl = _presetAvatars[index];
-                          final isSelected = previewUrl == avatarUrl;
+                  // Горизонтальний набір готових зображень
+                  SizedBox(
+                    height: 60,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: _presetAvatars.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 12),
+                      itemBuilder: (_, index) {
+                        final avatarUrl = _presetAvatars[index];
+                        final isSelected = selectedFile == null &&
+                            selectedPresetUrl == avatarUrl;
 
-                          return GestureDetector(
-                            onTap: () {
-                              setSheetState(() {
-                                previewUrl = avatarUrl;
-                                urlController.text = avatarUrl;
-                              });
-                            },
-                            child: Container(
-                              padding: const EdgeInsets.all(2),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: isSelected
-                                      ? const Color(0xFF0F2439)
-                                      : Colors.transparent,
-                                  width: 2.5,
-                                ),
-                              ),
-                              child: CircleAvatar(
-                                radius: 26,
-                                backgroundColor: const Color(0xFFE2EAF4),
-                                backgroundImage: NetworkImage(avatarUrl),
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Поле для власного HTTPS-посилання
-                    TextFormField(
-                      controller: urlController,
-                      keyboardType: TextInputType.url,
-                      decoration: EnterInputDecorations.standard(
-                        hintText: 'Or put a HTTPS-link',
-                        icon: Icons.link_rounded,
-                        suffixIcon: urlController.text.isNotEmpty
-                            ? IconButton(
-                                icon: const Icon(Icons.clear, size: 18, color: Color(0xFF64748B)),
-                                onPressed: () {
+                        return GestureDetector(
+                          onTap: isSaving
+                              ? null
+                              : () {
                                   setSheetState(() {
-                                    urlController.clear();
-                                    previewUrl = _currentPhotoUrl;
+                                    selectedPresetUrl = avatarUrl;
+                                    selectedFile = null;
+                                    selectedFileBytes = null;
+                                    validationError = null;
                                   });
                                 },
-                              )
-                            : null,
-                      ),
-                      onChanged: (value) {
-                        setSheetState(() {
-                          previewUrl = value.trim();
-                        });
-                      },
-                      validator: (val) {
-                        if (val == null || val.trim().isEmpty) {
-                          return 'Choose a photo prom the list above or put a photo link';
-                        }
-                        final trimmed = val.trim();
-                        final uri = Uri.tryParse(trimmed);
-                        if (uri == null ||
-                            !uri.hasScheme ||
-                            uri.scheme != 'https' ||
-                            uri.host.isEmpty) {
-                          return 'The link must start with "https://"';
-                        }
-                        return null;
+                          child: Container(
+                            padding: const EdgeInsets.all(2),
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: isSelected
+                                    ? const Color(0xFF0F2439)
+                                    : Colors.transparent,
+                                width: 2.5,
+                              ),
+                            ),
+                            child: CircleAvatar(
+                              radius: 26,
+                              backgroundColor: const Color(0xFFE2EAF4),
+                              backgroundImage: NetworkImage(avatarUrl),
+                            ),
+                          ),
+                        );
                       },
                     ),
-                    const SizedBox(height: 16),
+                  ),
+                  const SizedBox(height: 16),
 
-                    // Кнопки дій
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: isSaving ? null : () => Navigator.pop(sheetContext),
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size.fromHeight(48),
-                              side: const BorderSide(color: Color(0xFFCBD5E1)),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                            child: const Text(
-                              'Cancel',
-                              style: TextStyle(color: Color(0xFF64748B)),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed: isSaving ? null : handleSave,
-                            style: ElevatedButton.styleFrom(
-                              minimumSize: const Size.fromHeight(48),
-                              backgroundColor: const Color(0xFF0F2439),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                            ),
-                            child: isSaving
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      color: Colors.white,
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Text(
-                                    'Save',
-                                    style: TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                          ),
-                        ),
-                      ],
+                  // Кнопка вибору власного фото з пристрою
+                  OutlinedButton.icon(
+                    onPressed: isSaving ? null : pickFromDevice,
+                    icon: const Icon(
+                      Icons.add_photo_alternate_outlined,
+                      size: 20,
+                      color: Color(0xFF0F2439),
+                    ),
+                    label: Text(
+                      selectedFile != null
+                          ? selectedFile!.name
+                          : 'Upload photo from device',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF0F2439),
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                      backgroundColor: const Color(0xFFF4F6F8),
+                      side: const BorderSide(color: Color(0xFFCBD5E1)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+
+                  if (validationError != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      validationError!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.red.shade700,
+                        fontSize: 12,
+                      ),
                     ),
                   ],
-                ),
+
+                  const SizedBox(height: 16),
+
+                  // Кнопки дій
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: isSaving
+                              ? null
+                              : () => Navigator.pop(sheetContext),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(48),
+                            side: const BorderSide(color: Color(0xFFCBD5E1)),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          child: const Text(
+                            'Cancel',
+                            style: TextStyle(color: Color(0xFF64748B)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: ElevatedButton(
+                          onPressed: isSaving ? null : handleSave,
+                          style: ElevatedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(48),
+                            backgroundColor: const Color(0xFF0F2439),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                          ),
+                          child: isSaving
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    color: Colors.white,
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Text(
+                                  'Save',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             );
           },
         );
       },
-    ).whenComplete(() {
-      // Безпечно звільняємо контролер після закриття вікна
-      urlController.dispose();
-    });
+    );
   }
 }

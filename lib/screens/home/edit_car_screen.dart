@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/widgets/custom_button.dart';
@@ -32,6 +34,93 @@ class _EditCarScreenState extends State<EditCarScreen> {
   late bool _isServiceUrgent;
   bool _isSubmitted = false;
   late String _selectedImage;
+
+  XFile? _selectedCarImage;
+  Uint8List? _selectedCarImageBytes;
+  String? _selectedPresetAsset;
+  bool _removeExistingImage = false;
+
+  Future<void> _pickCarImageFromFiles() async {
+    final picker = ImagePicker();
+    final XFile? picked = await picker.pickImage(
+      source: ImageSource.gallery,
+      imageQuality: 80,
+    );
+    if (picked == null) return;
+
+    final bytes = await picked.readAsBytes();
+    if (!mounted) return;
+
+    setState(() {
+      _selectedCarImage = picked;
+      _selectedCarImageBytes = bytes;
+      _selectedPresetAsset = null;
+      _removeExistingImage = false;
+    });
+  }
+
+  void _showPresetPickerDialog() {
+    const presets = [
+      'assets/images/activecar1.png',
+      'assets/images/activecar2.png',
+      'assets/images/activecar3.png',
+    ];
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Choose Default Vehicle Photo',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF0A1F33),
+              ),
+            ),
+            const SizedBox(height: 16),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: presets.length,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 10,
+                childAspectRatio: 1.3,
+              ),
+              itemBuilder: (_, index) {
+                final assetPath = presets[index];
+                return GestureDetector(
+                  onTap: () {
+                    setState(() {
+                      _selectedPresetAsset = assetPath;
+                      _selectedCarImage = null;
+                      _selectedCarImageBytes = null;
+                      _removeExistingImage = false;
+                    });
+                    Navigator.pop(ctx);
+                  },
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.asset(assetPath, fit: BoxFit.cover),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   final List<String> _availableImages = [
     'assets/images/activecar1.png',
@@ -76,9 +165,12 @@ class _EditCarScreenState extends State<EditCarScreen> {
     super.dispose();
   }
 
-  void _updateCar() {
+  Future<void> _updateCar() async {
     setState(() => _isSubmitted = true);
     if (!_formKey.currentState!.validate()) return;
+
+    final garage = context.read<GarageProvider>();
+    if (garage.isSaving) return;
 
     final cleanedMileage =
         _mileageController.text.replaceAll(RegExp(r'[\s,]'), '');
@@ -90,8 +182,13 @@ class _EditCarScreenState extends State<EditCarScreen> {
       if (drivetrain.isNotEmpty) drivetrain,
     ].join(' • ');
 
+    final String baseImageAsset = _selectedPresetAsset ??
+        (_removeExistingImage
+            ? 'assets/images/car1.png'
+            : widget.car.imageAsset);
+
     final updatedCar = Car(
-      id: widget.car.id, // Зберігаємо оригінальний id автомобіля
+      id: widget.car.id,
       name: _nameController.text.trim(),
       subtitle: combinedSubtitle,
       plateNumber: _plateController.text.trim().toUpperCase(),
@@ -101,22 +198,40 @@ class _EditCarScreenState extends State<EditCarScreen> {
           ? 'Inspected recently'
           : _serviceMessageController.text.trim(),
       isServiceUrgent: _isServiceUrgent,
-      imageAsset: _selectedImage,
+      imageAsset: baseImageAsset,
     );
 
-    context.read<GarageProvider>().updateCar(updatedCar);
+    final success = await garage.updateCar(
+      car: updatedCar,
+      newImageFile: _selectedCarImage,
+    );
+
+    if (!mounted) return;
+
+    if (!success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(garage.errorMessage ?? 'Failed to update car'),
+          backgroundColor: Colors.red.shade700,
+        ),
+      );
+      return;
+    }
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('${updatedCar.name} updated successfully!'),
+        content: Text('${updatedCar.name} updated!'),
       ),
     );
 
-    Navigator.pop(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Navigator.pop(context);
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final isSaving = context.watch<GarageProvider>().isSaving;
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
@@ -244,7 +359,7 @@ class _EditCarScreenState extends State<EditCarScreen> {
               const SizedBox(height: 16),
 
               // Блок вибору зображення автомобіля
-              Container(
+              /*Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -308,6 +423,10 @@ class _EditCarScreenState extends State<EditCarScreen> {
                     ),
                   ],
                 ),
+              ),*/
+              
+              _buildVehiclePhotoSection(
+                existingImageUrl: _removeExistingImage ? null : widget.car.imageAsset,
               ),
 
               const SizedBox(height: 20),
@@ -463,7 +582,7 @@ class _EditCarScreenState extends State<EditCarScreen> {
                                     status,
                                     style: TextStyle(
                                       fontSize: 13,
-                                      fontWeight: FontWeight.w600,
+                                      fontWeight: FontWeight.normal,
                                       color: isSelected
                                           ? Colors.white
                                           : const Color(0xFF43474C),
@@ -600,7 +719,7 @@ class _EditCarScreenState extends State<EditCarScreen> {
                           'Urgent Service Required',
                           style: TextStyle(
                             fontSize: 13,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: FontWeight.normal,
                             color: Color(0xFF03192A),
                           ),
                         ),
@@ -624,10 +743,10 @@ class _EditCarScreenState extends State<EditCarScreen> {
               const SizedBox(height: 28),
 
               CustomButton(
-                text: 'Save Changes',
+                text: isSaving ? 'Saving...' : 'Save Changes',
                 icon: Icons.check_circle_outline,
                 isIconOnEnd: false,
-                onPressed: _updateCar,
+                onPressed: isSaving ? () {} : _updateCar,
                 bgColor: const Color(0xFF03192A),
                 textColor: Colors.white,
               ),
@@ -655,6 +774,265 @@ class _EditCarScreenState extends State<EditCarScreen> {
         fontSize: 12,
         fontWeight: FontWeight.normal,
         color: Color(0xFF43474C),
+      ),
+    );
+  }
+
+  Widget _buildVehiclePhotoSection({String? existingImageUrl}) {
+    final bool hasCustomBytes = _selectedCarImageBytes != null;
+    final bool hasPreset = _selectedPresetAsset != null;
+    final bool hasExisting =
+        existingImageUrl != null && existingImageUrl.isNotEmpty;
+
+    // Якщо фото вже обрано (файл, пресет або існуюче фото при редагуванні) — показуємо прев'ю
+    if (hasCustomBytes || hasPreset || hasExisting) {
+      return Stack(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              width: double.infinity,
+              height: 200,
+              color: const Color(0xFFF3F5F8),
+              child: hasCustomBytes
+                  ? Image.memory(
+                      _selectedCarImageBytes!,
+                      fit: BoxFit.cover,
+                      width: double.infinity,
+                    )
+                  : hasPreset
+                      ? Image.asset(
+                          _selectedPresetAsset!,
+                          fit: BoxFit.cover,
+                          width: double.infinity,
+                        )
+                      : existingImageUrl!.startsWith('http')
+                          ? Image.network(
+                              existingImageUrl,
+                              fit: BoxFit.cover,
+                              width: double.infinity,
+                            )
+                          : Image.asset(
+                              existingImageUrl,
+                              fit: BoxFit.cover,
+                              width: double.infinity,
+                            ),
+            ),
+          ),
+          Positioned(
+            bottom: 10,
+            right: 10,
+            child: Row(
+              children: [
+                _buildOverlayChip(
+                  icon: Icons.directions_car_outlined,
+                  label: 'Presets',
+                  onTap: _showPresetPickerDialog,
+                ),
+                const SizedBox(width: 6),
+                _buildOverlayChip(
+                  icon: Icons.upload_file_outlined,
+                  label: 'Change',
+                  onTap: _pickCarImageFromFiles,
+                ),
+                if (hasCustomBytes || hasPreset || hasExisting) ...[
+                  const SizedBox(width: 6),
+                  Material(
+                    color: Colors.red.shade700.withValues(alpha: 0.9),
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () {
+                        setState(() {
+                          _selectedCarImage = null;
+                          _selectedCarImageBytes = null;
+                          _selectedPresetAsset = null;
+                          _removeExistingImage = true;
+                        });
+                      },
+                      child: const Padding(
+                        padding: EdgeInsets.all(7),
+                        child: Icon(Icons.close, color: Colors.white, size: 16),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      );
+    }
+
+    // Порожній стан — точно як на макеті
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF4F6F8),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Кругла іконка авто з темним бейджем камери знизу справа
+          SizedBox(
+            width: 84,
+            height: 84,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  width: 80,
+                  height: 80,
+                  decoration: const BoxDecoration(
+                    color: Color(0xFFE5E8EC),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    Icons.directions_car_filled_rounded,
+                    color: Color(0xFF47698A),
+                    size: 38,
+                  ),
+                ),
+                /*Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0A1F33),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: const Color(0xFFF4F6F8),
+                        width: 2,
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.camera_alt_outlined,
+                      color: Colors.white,
+                      size: 15,
+                    ),
+                  ),
+                ),*/
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'Upload Vehicle Photo',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF0A1F33),
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'PNG, JPG up to 10MB',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.normal,
+              color: Color(0xFF5A6572),
+            ),
+          ),
+          const SizedBox(height: 16),
+          // Дві кнопки в ряд: ліва (запропоновані) та права (вибір файлу)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              // Ліва світла кнопка — запропоновані зображення
+              ElevatedButton.icon(
+                onPressed: _showPresetPickerDialog,
+                icon: const Icon(
+                  Icons.directions_car_outlined,
+                  size: 18,
+                  color: Color(0xFF2B4660),
+                ),
+                label: const Text(
+                  'Presets',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.normal,
+                    color: Color(0xFF1E2D3D),
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFE3E7EC),
+                  foregroundColor: const Color(0xFF1E2D3D),
+                  elevation: 0,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              // Права темно-синя кнопка — вибір зображення з файлів
+              ElevatedButton.icon(
+                onPressed: _pickCarImageFromFiles,
+                icon: const Icon(
+                  Icons.add_photo_alternate_outlined,
+                  size: 18,
+                  color: Colors.white,
+                ),
+                label: const Text(
+                  'From Files',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.normal,
+                    color: Colors.white,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF0F2439),
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOverlayChip({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: const Color(0xFF0F2439).withValues(alpha: 0.85),
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(20),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: Colors.white, size: 14),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.normal,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

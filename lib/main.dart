@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 //import 'screens/auth/login_screen.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'firebase_options.dart';
 import 'screens/auth/auth_gate.dart';
 import 'package:flutter/foundation.dart';
@@ -12,6 +13,10 @@ import 'package:provider/provider.dart';
 import 'providers/auth_provider.dart';
 import 'providers/garage_provider.dart';
 import 'repositories/auth_repository.dart';
+
+import 'repositories/cars_repository.dart';
+import 'repositories/service_records_repository.dart';
+import 'repositories/storage_repository.dart';
 
 Future<void> main() async{
   await SentryFlutter.init(
@@ -27,18 +32,43 @@ Future<void> main() async{
         options: DefaultFirebaseOptions.currentPlatform,
       );
 
+      await Supabase.initialize(
+        url: 'https://qwvoxgmjlldwdmcsgjjt.supabase.co',
+        publishableKey: 'sb_publishable_fvxs47RhMpub-A9Qt2j4lw_g2ah3Qfb',
+      );
+
       runApp(
         MultiProvider(
           providers: [
-            ChangeNotifierProvider(
-              create: (_) => AppAuthProvider(AuthRepository()),
+            Provider<CarsRepository>(
+              create: (_) => FirestoreCarsRepository(),
             ),
-            ChangeNotifierProvider(
-              create: (_) => GarageProvider()..loadGarageData()
+            Provider<ServiceRecordsRepository>(
+              create: (_) => FirestoreServiceRecordsRepository(),
+            ),
+            Provider<StorageRepository>(
+              create: (_) => SupabaseStorageRepository(),
+            ),
+            ChangeNotifierProvider<AppAuthProvider>(
+              create: (context) => AppAuthProvider(
+                AuthRepository(),
+                storageRepo: context.read<StorageRepository>(),
+              ),
+            ),
+            ChangeNotifierProxyProvider<AppAuthProvider, GarageProvider>(
+              create: (context) => GarageProvider(
+                carsRepository: context.read<CarsRepository>(),
+                recordsRepository: context.read<ServiceRecordsRepository>(),
+                storageRepository: context.read<StorageRepository>(),
+              ),
+              update: (context, auth, garage) {
+                garage!.onAuthChanged(auth.currentUser?.uid);
+                return garage;
+              },
             ),
           ],
           child: const MyApp(),
-        ),
+        )
       );
     },
   );

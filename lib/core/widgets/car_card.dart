@@ -54,11 +54,10 @@ class CarCard extends StatelessWidget {
                 children: [
                   ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: Image.asset(
+                    child: buildCarImage(
                       car.imageAsset,
                       width: 96,
                       height: 80,
-                      fit: BoxFit.cover,
                     ),
                   ),
                   const SizedBox(width: 16),
@@ -246,6 +245,34 @@ class CarCard extends StatelessWidget {
         )
         )
       )
+    );
+  }
+
+  Widget buildCarImage(String imagePath, {double? height, double? width}) {
+    if (imagePath.startsWith('http')) {
+      return Image.network(
+        imagePath,
+        height: height,
+        width: width,
+        fit: BoxFit.cover,
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) return child;
+          return const Center(child: CircularProgressIndicator());
+        },
+        errorBuilder: (_, __, ___) => Image.asset(
+          'assets/images/car1.png',
+          height: height,
+          width: width,
+          fit: BoxFit.cover,
+        ),
+      );
+    }
+
+    return Image.asset(
+      imagePath,
+      height: height,
+      width: width,
+      fit: BoxFit.cover,
     );
   }
 }
